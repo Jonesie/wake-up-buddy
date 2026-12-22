@@ -2,9 +2,11 @@
 
 Wakes you up if you doze off at your desk.
 
-Wake Up Buddy watches you through a webcam on a Linux desktop. If your eyes stay shut, or your head drops and stays still, it flashes the whole screen red and white and sounds a buzzer until you're awake. It's built for long, boring afternoon meetings, and the computer you're working on doesn't have to be the one running it. The camera decides everything: keyboard and mouse activity never count.
+Wake Up Buddy watches you through a webcam on a Linux desktop. If your eyes stay shut, or your head drops and stays still, it flashes the whole screen red and white and sounds a buzzer until you're awake. It's built for long, boring afternoon meetings, and the computer you're working on doesn't have to be the one running it. The camera decides; typing on the Linux machine only ever counts as proof you're awake.
 
 Everything stays on your machine. No frame is ever sent anywhere. The only image ever saved is an optional photo of each doze (off by default).
+
+![The Wake Up Buddy window: live tracking, alarms by hour, the alarm list with photos, and settings](docs/images/window.png)
 
 ## What it does
 
