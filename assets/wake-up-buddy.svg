@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <!-- Old-style twin-bell alarm clock -->
+  <g stroke="#2b2b2b" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round">
+    <!-- hammer between the bells -->
+    <line x1="32" y1="12" x2="32" y2="6" />
+    <circle cx="32" cy="5" r="2.2" fill="#2b2b2b" />
+    <!-- bells -->
+    <path d="M6 20 A11 11 0 0 1 22 6 Z" fill="#e8b020" />
+    <path d="M58 20 A11 11 0 0 0 42 6 Z" fill="#e8b020" />
+    <!-- legs -->
+    <line x1="17" y1="52" x2="11" y2="60" />
+    <line x1="47" y1="52" x2="53" y2="60" />
+    <!-- body -->
+    <circle cx="32" cy="35" r="22" fill="#d23a2a" />
+    <!-- face -->
+    <circle cx="32" cy="35" r="16.5" fill="#fffaf0" stroke-width="2" />
+  </g>
+  <!-- hour marks -->
+  <g stroke="#2b2b2b" stroke-width="2" stroke-linecap="round">
+    <line x1="32" y1="21" x2="32" y2="24" />
+    <line x1="46" y1="35" x2="43" y2="35" />
+    <line x1="32" y1="49" x2="32" y2="46" />
+    <line x1="18" y1="35" x2="21" y2="35" />
+  </g>
+  <!-- hands -->
+  <g stroke="#2b2b2b" stroke-linecap="round">
+    <line x1="32" y1="35" x2="32" y2="25.5" stroke-width="2.5" />
+    <line x1="32" y1="35" x2="39" y2="39" stroke-width="2.5" />
+  </g>
+  <circle cx="32" cy="35" r="1.8" fill="#2b2b2b" />
+</svg>

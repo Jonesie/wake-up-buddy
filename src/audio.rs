@@ -1,0 +1,315 @@
+#![allow(clippy::excessive_precision)] // Paul Kellet's published filter constants
+//! Sound: the alarm and the near-silent soundbar keep-alive.
+
+use crate::config::AlarmSound;
+use std::f32::consts::TAU;
+use std::num::NonZero;
+use std::time::Duration;
+
+pub const MOTHER_1: &[u8] = include_bytes!("../assets/mother-1.wav");
+pub const MOTHER_2: &[u8] = include_bytes!("../assets/mother-2.wav");
+
+/// A 16-bit mono PCM WAV: (sample rate, samples in -1..1).
+pub fn parse_wav(b: &[u8]) -> Option<(u32, Vec<f32>)> {
+    if b.len() < 12 || &b[0..4] != b"RIFF" || &b[8..12] != b"WAVE" {
+        return None;
+    }
+    let (mut i, mut rate, mut ok) = (12usize, 0u32, false);
+    while i + 8 <= b.len() {
+        let id = &b[i..i + 4];
+        let len = u32::from_le_bytes(b[i + 4..i + 8].try_into().ok()?) as usize;
+        let body = b.get(i + 8..(i + 8 + len).min(b.len()))?;
+        if id == b"fmt " && body.len() >= 16 {
+            let fmt = u16::from_le_bytes([body[0], body[1]]);
+            let ch = u16::from_le_bytes([body[2], body[3]]);
+            rate = u32::from_le_bytes(body[4..8].try_into().ok()?);
+            let bits = u16::from_le_bytes([body[14], body[15]]);
+            ok = fmt == 1 && ch == 1 && bits == 16;
+        } else if id == b"data" && ok {
+            let v = body.chunks_exact(2).map(|c| i16::from_le_bytes([c[0], c[1]]) as f32 / 32768.0).collect();
+            return Some((rate, v));
+        }
+        i += 8 + len + (len & 1);
+    }
+    None
+}
+
+/// Linear-interpolation resample to `to` Hz, normalised to peak `gain`.
+fn resample(from: u32, v: &[f32], to: u32, gain: f32) -> Vec<f32> {
+    let n = (v.len() as u64 * to as u64 / from as u64) as usize;
+    let p = v.iter().fold(0.0f32, |m, x| m.max(x.abs())).max(1e-6);
+    (0..n)
+        .map(|i| {
+            let x = i as f32 * from as f32 / to as f32;
+            let (j, f) = (x as usize, x.fract());
+            let a = v[j.min(v.len() - 1)];
+            let b = v[(j + 1).min(v.len() - 1)];
+            (a + (b - a) * f) * gain / p
+        })
+        .collect()
+}
+
+fn silence(rate: u32, secs: f32) -> Vec<f32> {
+    vec![0.0; (rate as f32 * secs) as usize]
+}
+
+/// Civil-defence wail: 8 s, pitch rising 350→950 Hz then falling back.
+fn siren(rate: u32) -> Vec<f32> {
+    let r = rate as f32;
+    let mut ph = 0.0f32;
+    (0..(8.0 * r) as usize)
+        .map(|i| {
+            let t = i as f32 / r;
+            let shape = (std::f32::consts::PI * t / 8.0).sin().powi(2);
+            ph = (ph + TAU * (350.0 + 600.0 * shape) / r) % TAU;
+            0.95 * (0.8 * ph.sin() - 0.2 * (3.0 * ph).sin())
+        })
+        .collect()
+}
+
+/// One 3 s Cat's Paw cycle: two soft paw taps and a light bell.
+fn cat_paw_cycle(rate: u32, gain: f32, seed: &mut u64) -> Vec<f32> {
+    let r = rate as f32;
+    let mut v = vec![0.0f32; (3.0 * r) as usize];
+    for start in [0.0f32, 0.22] {
+        let s0 = (start * r) as usize;
+        for k in 0..(0.09 * r) as usize {
+            let t = k as f32 / r;
+            *seed ^= *seed << 13;
+            *seed ^= *seed >> 7;
+            *seed ^= *seed << 17;
+            let w = (*seed >> 40) as f32 / (1u64 << 24) as f32 * 2.0 - 1.0;
+            v[s0 + k] += 0.3 * (TAU * 160.0 * t).sin() * (-t / 0.025).exp() + 0.08 * w * (-t / 0.01).exp();
+        }
+    }
+    let b0 = (0.6 * r) as usize;
+    for k in 0..(2.2 * r) as usize {
+        let t = k as f32 / r;
+        v[b0 + k] += 0.25 * ((TAU * 1320.0 * t).sin() + 0.3 * (TAU * 2640.0 * t).sin()) / 1.3 * (-t / 0.6).exp();
+    }
+    v.iter_mut().for_each(|x| *x *= gain);
+    v
+}
+
+/// The alarm as an intro (played once) and a loop (repeated until stopped).
+pub fn alarm_parts(kind: AlarmSound, rate: u32) -> (Vec<f32>, Vec<f32>) {
+    match kind {
+        AlarmSound::Nuclear => (alarm_samples(rate, 2.0, 0.0), siren(rate)),
+        AlarmSound::CatPaw => {
+            let mut seed = 0x9E37_79B9_7F4A_7C15u64;
+            let intro = (0..10).flat_map(|i| cat_paw_cycle(rate, 0.3 + 0.06 * i as f32, &mut seed)).collect();
+            (intro, cat_paw_cycle(rate, 1.0, &mut seed))
+        }
+        AlarmSound::Mother => {
+            let (r1, c1) = parse_wav(MOTHER_1).expect("embedded clip");
+            let (r2, c2) = parse_wav(MOTHER_2).expect("embedded clip");
+            let mut intro = resample(r1, &c1, rate, 0.45);
+            intro.extend(silence(rate, 1.2));
+            intro.extend(resample(r2, &c2, rate, 0.65));
+            intro.extend(silence(rate, 1.2));
+            let mut lp = resample(r2, &c2, rate, 0.95);
+            lp.extend(silence(rate, 1.3));
+            lp.extend(resample(r1, &c1, rate, 0.95));
+            lp.extend(silence(rate, 1.3));
+            (intro, lp)
+        }
+    }
+}
+
+/// Alarm: a soft 440 Hz tone rising from silence to 0.3 over `lead_in_s` (so a
+/// soundbar waking from standby doesn't swallow the loud part), then a loud
+/// square-wave buzzer alternating 880/660 Hz every 0.25 s.
+pub fn alarm_samples(rate: u32, lead_in_s: f32, buzz_s: f32) -> Vec<f32> {
+    let r = rate as f32;
+    let lead = (lead_in_s * r) as usize;
+    let buzz = (buzz_s * r) as usize;
+    let mut v = Vec::with_capacity(lead + buzz);
+    for i in 0..lead {
+        let t = i as f32 / r;
+        v.push(0.3 * (t / lead_in_s) * (std::f32::consts::TAU * 440.0 * t).sin());
+    }
+    for i in 0..buzz {
+        let t = i as f32 / r;
+        let f = if ((t / 0.25) as u32).is_multiple_of(2) { 880.0 } else { 660.0 };
+        v.push(if (t * f).fract() < 0.5 { 0.9 } else { -0.9 });
+    }
+    v
+}
+
+/// Endless mono pink noise (Paul Kellet's filter) scaled to `amplitude`.
+pub struct PinkNoise {
+    rate: u32,
+    amplitude: f32,
+    b: [f32; 7],
+    seed: u64,
+}
+
+pub fn pink_noise(rate: u32, amplitude: f32) -> PinkNoise {
+    PinkNoise { rate, amplitude, b: [0.0; 7], seed: 0x2545_F491_4F6C_DD1D }
+}
+
+impl Iterator for PinkNoise {
+    type Item = f32;
+    fn next(&mut self) -> Option<f32> {
+        // xorshift white noise in -1..1
+        self.seed ^= self.seed << 13;
+        self.seed ^= self.seed >> 7;
+        self.seed ^= self.seed << 17;
+        let w = (self.seed >> 40) as f32 / (1u64 << 24) as f32 * 2.0 - 1.0;
+        let b = &mut self.b;
+        b[0] = 0.99886 * b[0] + w * 0.0555179;
+        b[1] = 0.99332 * b[1] + w * 0.0750759;
+        b[2] = 0.96900 * b[2] + w * 0.153_852;
+        b[3] = 0.86650 * b[3] + w * 0.3104856;
+        b[4] = 0.55000 * b[4] + w * 0.5329522;
+        b[5] = -0.7616 * b[5] - w * 0.0168980;
+        let pink = b[0] + b[1] + b[2] + b[3] + b[4] + b[5] + b[6] + w * 0.5362;
+        b[6] = w * 0.115926;
+        // the filter output peaks around ±1 after scaling by 0.11
+        Some(self.amplitude * (pink * 0.11).clamp(-3.0, 3.0))
+    }
+}
+
+impl rodio::Source for PinkNoise {
+    fn current_span_len(&self) -> Option<usize> {
+        None
+    }
+    fn channels(&self) -> rodio::ChannelCount {
+        NonZero::new(1).expect("1 is non-zero")
+    }
+    fn sample_rate(&self) -> rodio::SampleRate {
+        NonZero::new(self.rate).expect("rate is non-zero")
+    }
+    fn total_duration(&self) -> Option<Duration> {
+        None
+    }
+}
+
+/// Everything the watcher needs from the speakers. All methods are idempotent.
+pub trait Sound {
+    fn start_keepalive(&mut self);
+    fn stop_keepalive(&mut self);
+    fn start_alarm(&mut self, kind: AlarmSound);
+    fn stop_alarm(&mut self);
+}
+
+const RATE: u32 = 48000;
+
+/// Real speakers via rodio (PipeWire/ALSA default output).
+/// Not `Send`: create it on the thread that uses it.
+pub struct RodioSound {
+    handle: rodio::MixerDeviceSink,
+    amplitude: f32,
+    keepalive: Option<rodio::Player>,
+    alarm: Option<rodio::Player>,
+}
+
+impl RodioSound {
+    pub fn new(keepalive_amplitude: f32) -> anyhow::Result<Self> {
+        let mut handle = rodio::DeviceSinkBuilder::open_default_sink()?;
+        handle.log_on_drop(false);
+        Ok(Self { handle, amplitude: keepalive_amplitude, keepalive: None, alarm: None })
+    }
+}
+
+impl Sound for RodioSound {
+    fn start_keepalive(&mut self) {
+        if self.keepalive.is_none() {
+            let p = rodio::Player::connect_new(self.handle.mixer());
+            p.append(pink_noise(RATE, self.amplitude));
+            self.keepalive = Some(p);
+        }
+    }
+    fn stop_keepalive(&mut self) {
+        if let Some(p) = self.keepalive.take() {
+            p.stop();
+        }
+    }
+    fn start_alarm(&mut self, kind: AlarmSound) {
+        if self.alarm.is_none() {
+            use rodio::Source;
+            let p = rodio::Player::connect_new(self.handle.mixer());
+            let (intro, lp) = alarm_parts(kind, RATE);
+            let buf = |v| rodio::buffer::SamplesBuffer::new(NonZero::new(1).unwrap(), NonZero::new(RATE).unwrap(), v);
+            p.append(buf(intro));
+            p.append(buf(lp).repeat_infinite());
+            self.alarm = Some(p);
+        }
+    }
+    fn stop_alarm(&mut self) {
+        if let Some(p) = self.alarm.take() {
+            p.stop();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn alarm_has_quiet_lead_in_then_loud() {
+        let s = alarm_samples(48000, 2.0, 3.0);
+        assert_eq!(s.len(), 48000 * 5);
+        let peak = |v: &[f32]| v.iter().fold(0.0f32, |m, x| m.max(x.abs()));
+        assert!(peak(&s[..96000]) <= 0.31, "lead-in peak {}", peak(&s[..96000]));
+        assert!(peak(&s[96000..]) >= 0.89);
+        assert!(peak(&s[..4800]) < 0.05, "lead-in starts near silent");
+    }
+
+    #[test]
+    fn pink_noise_peak_within_amplitude() {
+        let v: Vec<f32> = pink_noise(48000, 0.001).take(48000).collect();
+        let peak = v.iter().fold(0.0f32, |m, x| m.max(x.abs()));
+        let rms = (v.iter().map(|x| x * x).sum::<f32>() / v.len() as f32).sqrt();
+        assert!(peak <= 0.004, "peak {peak}");
+        assert!(rms > 0.0);
+    }
+
+    fn peak(v: &[f32]) -> f32 {
+        v.iter().fold(0.0f32, |m, x| m.max(x.abs()))
+    }
+
+    fn crossings(v: &[f32]) -> usize {
+        v.windows(2).filter(|w| (w[0] < 0.0) != (w[1] < 0.0)).count()
+    }
+
+    #[test]
+    fn nuclear_siren_soft_start_then_loud_wail() {
+        let (intro, lp) = alarm_parts(AlarmSound::Nuclear, 48000);
+        assert!(peak(&intro[..24000]) < 0.2, "soft start");
+        assert!(peak(&lp) > 0.8, "loud");
+        // pitch rises through the first half of the wail
+        assert!(crossings(&lp[..48000]) < crossings(&lp[3 * 48000..4 * 48000]));
+    }
+
+    #[test]
+    fn cat_paw_is_gentle_and_grows() {
+        let (intro, lp) = alarm_parts(AlarmSound::CatPaw, 48000);
+        assert!(peak(&intro).max(peak(&lp)) <= 0.45, "gentle");
+        assert!(peak(&lp) > 0.2, "audible");
+        assert!(peak(&intro[..3 * 48000]) < 0.7 * peak(&lp), "starts quieter");
+    }
+
+    #[test]
+    fn mother_says_wake_up_lazy_head() {
+        let (rate, clip) = parse_wav(MOTHER_1).unwrap();
+        assert_eq!(rate, 22050);
+        assert!(clip.len() > 22050, "over a second of speech");
+        let (intro, lp) = alarm_parts(AlarmSound::Mother, 48000);
+        assert!(peak(&lp) > 0.5 && peak(&lp) <= 1.0);
+        assert!(peak(&intro) < peak(&lp));
+    }
+
+    #[test]
+    fn parse_wav_rejects_junk() {
+        assert!(parse_wav(b"not a wav file at all, sorry").is_none());
+    }
+
+    #[test]
+    fn pink_noise_has_no_dc_offset() {
+        let v: Vec<f32> = pink_noise(48000, 1.0).take(480000).collect();
+        let mean = v.iter().sum::<f32>() / v.len() as f32;
+        assert!(mean.abs() < 0.02, "mean {mean}");
+    }
+}
