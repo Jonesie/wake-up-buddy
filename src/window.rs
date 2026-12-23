@@ -147,11 +147,9 @@ impl App {
     fn voice_row(&mut self, ui: &mut egui::Ui) {
         if let Some((id, child)) = &mut self.downloading
             && let Ok(Some(st)) = child.try_wait() {
-                self.msg = Some(if st.success() {
-                    (format!("{} downloaded.", crate::speech::label(id)), false)
-                } else {
-                    (format!("Couldn't download {}. Check the internet connection.", crate::speech::label(id)), true)
-                });
+                if !st.success() || (!id.is_empty() && !crate::speech::is_downloaded(id)) {
+                    self.msg = Some((format!("Couldn't download {}. Check the internet connection.", crate::speech::label(id)), true));
+                }
                 self.downloading = None;
             }
         ui.horizontal(|ui| {
@@ -166,32 +164,30 @@ impl App {
                 }
             });
             let id = self.draft.voice.clone();
-            let exe = std::env::current_exe().ok();
             match &self.downloading {
                 Some((d, _)) => {
                     ui.spinner();
-                    ui.label(format!("Downloading {}…", crate::speech::label(d)));
-                }
-                None if !id.is_empty() && !crate::speech::is_downloaded(&id) => {
-                    if ui.button("⬇ Download (60 MB)").clicked()
-                        && let Some(exe) = exe
-                        && let Ok(c) = std::process::Command::new(exe).args(["download-voice", &id]).spawn() {
-                            self.downloading = Some((id, c));
-                        }
+                    ui.label(if d.is_empty() || crate::speech::is_downloaded(d) {
+                        "Speaking…".to_string()
+                    } else {
+                        format!("Downloading {} (60 MB)…", crate::speech::label(d))
+                    });
                 }
                 None => {
-                    if ui.button("▶ Try it").clicked()
-                        && let Some(exe) = exe {
-                            let _ = std::process::Command::new(exe)
-                                .args(["say", "--voice", &id, "--device", &self.draft.audio_device, "Wake up, sleepy head. Head down, 1 of 3."])
-                                .spawn();
-                        }
+                    if ui.button("▶ Try it").on_hover_text("Downloads the voice first if needed").clicked()
+                        && let Ok(exe) = std::env::current_exe()
+                        && let Ok(c) = std::process::Command::new(exe)
+                            .args(["say", "--voice", &id, "--device", &self.draft.audio_device, "Wake up, sleepy head. Head down, 1 of 3."])
+                            .spawn()
+                    {
+                        self.downloading = Some((id, c));
+                    }
                 }
             }
         })
         .response
         .on_hover_text(if self.has_piper {
-            "The voice for training prompts and debug speech. ⬇ means it needs downloading first."
+            "The voice for training prompts and debug speech. ⬇ means it downloads (about 60 MB) the first time you try it. Click Save to use it."
         } else {
             "Natural voices need Piper: pipx install piper-tts"
         });

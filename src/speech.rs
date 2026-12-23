@@ -125,15 +125,32 @@ fn render(piper: &Path, voice: &str, text: &str) -> anyhow::Result<PathBuf> {
     Ok(out)
 }
 
+/// Download the voice if it's a natural one that isn't here yet.
+fn ensure(voice: &str) {
+    if voice != ROBOT && piper().is_some() && !is_downloaded(voice) {
+        let _ = download(voice);
+    }
+}
+
+/// Our own stream name and full volume: PipeWire remembers a volume per app
+/// name, and "paplay" may have been turned right down by something else.
+fn player_args(device: &str) -> Vec<String> {
+    let mut a = vec!["--volume=65536".to_string(), "--property=application.name=Wake Up Buddy voice".to_string()];
+    if !device.is_empty() {
+        a.push(format!("--device={device}"));
+    }
+    a
+}
+
 /// Speak and wait until it's said. `device` is a sound output ("" = default).
+/// A natural voice that isn't downloaded yet is fetched first.
 pub fn say(voice: &str, device: &str, text: &str) {
+    ensure(voice);
     if let Some(p) = piper().filter(|_| engine(voice, true, is_downloaded(voice)) == Engine::Piper)
         && let Ok(wav) = render(&p, voice, text)
     {
         let mut c = Command::new("paplay");
-        if !device.is_empty() {
-            c.arg(format!("--device={device}"));
-        }
+        c.args(player_args(device));
         if c.arg(&wav).status().map(|s| s.success()).unwrap_or(false) {
             return;
         }
@@ -143,6 +160,7 @@ pub fn say(voice: &str, device: &str, text: &str) {
 
 /// Render phrases ahead of time so they play without a delay.
 pub fn prepare(voice: &str, texts: &[&str]) {
+    ensure(voice);
     if let Some(p) = piper().filter(|_| engine(voice, true, is_downloaded(voice)) == Engine::Piper) {
         for t in texts {
             let _ = render(&p, voice, t);
@@ -200,6 +218,15 @@ mod tests {
         assert_eq!(engine("en_GB-alba-medium", false, true), Engine::Robot);
         assert_eq!(engine("en_GB-alba-medium", true, false), Engine::Robot);
         assert_eq!(engine(ROBOT, true, true), Engine::Robot);
+    }
+
+    #[test]
+    fn plays_at_full_volume_under_its_own_name() {
+        let a = player_args("");
+        assert!(a.contains(&"--volume=65536".to_string()));
+        assert!(a.iter().any(|x| x == "--property=application.name=Wake Up Buddy voice"));
+        assert!(!a.iter().any(|x| x.starts_with("--device")));
+        assert!(player_args("hdmi").contains(&"--device=hdmi".to_string()));
     }
 
     #[test]

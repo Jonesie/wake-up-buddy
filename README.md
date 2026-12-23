@@ -36,7 +36,7 @@ The version number is at the top right.
 
 ### Voices
 
-Spoken prompts use the built-in robot voice (speech-dispatcher) unless you pick a natural one under **Settings → Voice**. The natural voices come from [Piper](https://github.com/rhasspy/piper) (install it with `pipx install piper-tts`). Each voice is downloaded once, about 60 MB, into `~/.local/share/wake-up-buddy/voices/`. Spoken phrases are cached in `~/.cache/wake-up-buddy/speech/`, so the training countdown plays on time.
+Spoken prompts use the built-in robot voice (speech-dispatcher) unless you pick a natural one under **Settings → Voice**. The natural voices come from [Piper](https://github.com/rhasspy/piper) (install it with `pipx install piper-tts`). Each voice downloads once, about 60 MB, the first time you try it, into `~/.local/share/wake-up-buddy/voices/`. Spoken phrases are cached in `~/.cache/wake-up-buddy/speech/`, so the training countdown plays on time.
 
 ## Requirements
 
