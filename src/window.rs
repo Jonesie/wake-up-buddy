@@ -625,7 +625,8 @@ impl eframe::App for App {
                             ui.label("");
                             ui.horizontal(|ui| {
                                 ui.checkbox(&mut self.draft.snapshots_enabled, "Keep a photo of each doze");
-                                ui.add_enabled(self.draft.snapshots_enabled, egui::Checkbox::new(&mut self.draft.shutter_enabled, "Click when a photo is kept"));
+                                ui.checkbox(&mut self.draft.shutter_enabled, "Click each time the camera looks")
+                                    .on_hover_text("A camera click at every check, so you know when it's looking. Nothing is kept unless photos are on and the alarm rings.");
                             });
                             ui.end_row();
 

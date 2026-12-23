@@ -153,9 +153,6 @@ pub struct Watcher {
     last_said: Option<String>,
 }
 
-/// Quiet time between the camera click and the alarm.
-const SHUTTER_GAP: Duration = Duration::from_millis(600);
-
 /// How a check is said out loud when debug speech is on.
 pub fn tracking_words(v: Verdict, slump_count: u32, slump_checks: u32) -> String {
     match v {
@@ -252,6 +249,9 @@ impl Watcher {
             return Duration::from_secs(60);
         }
         let interval = self.detector.next_interval((self.d.wall)());
+        if self.cfg.shutter_enabled {
+            self.d.sound.shutter(); // you hear each time the camera looks
+        }
         let frames = match self.d.camera.grab(self.cfg.burst_frames, Duration::from_secs_f32(self.cfg.burst_span_s)) {
             Ok(f) => f,
             Err(e) => {
@@ -321,14 +321,7 @@ impl Watcher {
         if self.cfg.snapshots_enabled
             && let Some(f) = Self::pick_photo(frames, readings) {
                 match crate::snapshot::save_snapshot(f, &self.cfg.snapshot_dir, ts) {
-                    Ok(p) => {
-                        if self.cfg.shutter_enabled {
-                            self.d.sound.shutter();
-                            // Let the click finish before the alarm, or it's lost in it.
-                            (self.d.sleep)(SHUTTER_GAP);
-                        }
-                        photo = p.file_name().map(|n| n.to_string_lossy().to_string());
-                    }
+                    Ok(p) => photo = p.file_name().map(|n| n.to_string_lossy().to_string()),
                     Err(e) => self.d.metrics.record_event(ts, "snapshot_error", &e.to_string()),
                 }
             }
@@ -437,9 +430,7 @@ mod tests {
             self.0.borrow_mut().device = Some(d.to_string());
         }
         fn shutter(&mut self) {
-            let mut s = self.0.borrow_mut();
-            assert_eq!(s.alarms, 0, "the click comes before the alarm");
-            s.shutters += 1;
+            self.0.borrow_mut().shutters += 1;
         }
         fn announce(&mut self, _voice: &str, text: &str) {
             self.0.borrow_mut().said.push(text.to_string());
@@ -546,7 +537,6 @@ mod tests {
         }
         assert_eq!(r.seen.borrow().alarms, 1);
         assert!(!pics.path().join("p").exists());
-        assert_eq!(r.seen.borrow().shutters, 0, "no photo, no click");
     }
 
     #[test]
@@ -559,7 +549,6 @@ mod tests {
         }
         let files: Vec<_> = std::fs::read_dir(pics.path()).unwrap().flatten().collect();
         assert_eq!(files.len(), 1);
-        assert_eq!(r.seen.borrow().shutters, 1, "one click for the one photo");
         let img = image::open(files[0].path()).unwrap().to_rgb8();
         let red = img.get_pixel(5, 5).0[0] as i32;
         assert!((red - 120).abs() < 12, "saved the most-closed frame (tag 120), got red {red}");
@@ -567,14 +556,30 @@ mod tests {
     }
 
     #[test]
-    fn shutter_off_keeps_the_photo_silently() {
-        let pics = tempfile::tempdir().unwrap();
-        let cfg = Config { snapshots_enabled: true, shutter_enabled: false, snapshot_dir: pics.path().to_path_buf(), ..Config::default() };
-        let mut r = rig(cfg, vec![Ok(vec![10; 5]), Ok(vec![190; 5]), Ok(vec![190; 5])]);
+    fn clicks_once_per_check_but_not_while_ringing() {
+        // awake, then two closed checks ring the alarm; its own wake-up looks don't click
+        let mut r = rig(Config::default(), vec![Ok(vec![10; 5]), Ok(vec![190; 5]), Ok(vec![190; 5])]);
         for _ in 0..3 {
             r.w.step();
         }
-        assert_eq!(std::fs::read_dir(pics.path()).unwrap().count(), 1);
+        assert_eq!(r.seen.borrow().alarms, 1);
+        assert_eq!(r.seen.borrow().shutters, 3);
+    }
+
+    #[test]
+    fn shutter_off_never_clicks() {
+        let cfg = Config { shutter_enabled: false, ..Config::default() };
+        let mut r = rig(cfg, vec![Ok(vec![10; 5]), Ok(vec![10; 5])]);
+        r.w.step();
+        r.w.step();
+        assert_eq!(r.seen.borrow().shutters, 0);
+    }
+
+    #[test]
+    fn no_click_when_paused_or_off_hours() {
+        let cfg = Config { work_start: chrono::NaiveTime::from_hms_opt(11, 0, 0).unwrap(), ..Config::default() };
+        let mut r = rig(cfg, vec![]);
+        r.w.step();
         assert_eq!(r.seen.borrow().shutters, 0);
     }
 

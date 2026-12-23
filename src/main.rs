@@ -288,10 +288,6 @@ fn test_alarm(sound_only: bool, keepalive_secs: Option<u64>, sound: Option<&str>
     let mut s = audio::RodioSound::new(cfg.keepalive_amplitude, &cfg.audio_device)?;
     // Give the move to the chosen output a moment before the first sound.
     std::thread::sleep(Duration::from_millis(400));
-    if keepalive_secs.is_none() && cfg.snapshots_enabled && cfg.shutter_enabled {
-        s.shutter(); // what you'd hear as the photo is kept
-        std::thread::sleep(Duration::from_millis(300));
-    }
     if let Some(secs) = keepalive_secs {
         s.start_keepalive();
         std::thread::sleep(Duration::from_secs(secs));

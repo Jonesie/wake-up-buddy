@@ -89,7 +89,7 @@ pub struct Config {
     pub keepalive_amplitude: f32,
     pub snapshots_enabled: bool,
     pub snapshot_dir: PathBuf,
-    /// Play a camera click when a photo is kept.
+    /// Play a camera click each time the camera takes a look.
     pub shutter_enabled: bool,
     pub alarm_sound: AlarmSound,
     /// Sound output (PipeWire sink name); empty means the system default.
