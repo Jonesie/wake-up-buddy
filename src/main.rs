@@ -56,6 +56,9 @@ enum Cmd {
         #[arg(long)]
         device: Option<String>,
     },
+    /// Debug: play the camera click once
+    #[command(hide = true)]
+    TestShutter,
     /// Download a natural voice (about 60 MB)
     DownloadVoice { voice: String },
     /// Debug: print whether there's been keyboard/mouse input lately
@@ -110,6 +113,15 @@ fn main() -> anyhow::Result<()> {
         Cmd::Say { text, voice, device } => {
             let c = config::load_config(&config::config_path()).unwrap_or_default();
             speech::say(&voice.unwrap_or(c.voice), &device.unwrap_or(c.audio_device), &text);
+            Ok(())
+        }
+        Cmd::TestShutter => {
+            use audio::Sound;
+            let c = config::load_config(&config::config_path()).unwrap_or_default();
+            let mut s = audio::RodioSound::new(c.keepalive_amplitude, &c.audio_device)?;
+            std::thread::sleep(Duration::from_millis(400));
+            s.shutter();
+            std::thread::sleep(Duration::from_millis(800));
             Ok(())
         }
         Cmd::DownloadVoice { voice } => speech::download(&voice),

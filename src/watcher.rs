@@ -153,6 +153,9 @@ pub struct Watcher {
     last_said: Option<String>,
 }
 
+/// Quiet time between the camera click and the alarm.
+const SHUTTER_GAP: Duration = Duration::from_millis(600);
+
 /// How a check is said out loud when debug speech is on.
 pub fn tracking_words(v: Verdict, slump_count: u32, slump_checks: u32) -> String {
     match v {
@@ -321,6 +324,8 @@ impl Watcher {
                     Ok(p) => {
                         if self.cfg.shutter_enabled {
                             self.d.sound.shutter();
+                            // Let the click finish before the alarm, or it's lost in it.
+                            (self.d.sleep)(SHUTTER_GAP);
                         }
                         photo = p.file_name().map(|n| n.to_string_lossy().to_string());
                     }
@@ -432,7 +437,9 @@ mod tests {
             self.0.borrow_mut().device = Some(d.to_string());
         }
         fn shutter(&mut self) {
-            self.0.borrow_mut().shutters += 1;
+            let mut s = self.0.borrow_mut();
+            assert_eq!(s.alarms, 0, "the click comes before the alarm");
+            s.shutters += 1;
         }
         fn announce(&mut self, _voice: &str, text: &str) {
             self.0.borrow_mut().said.push(text.to_string());

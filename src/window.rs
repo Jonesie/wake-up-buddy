@@ -187,10 +187,13 @@ impl App {
                     }
                 }
             }
+            if self.draft.voice.is_empty() && !self.draft.audio_device.is_empty() {
+                ui.label(RichText::new("plays on the system default output").weak().small());
+            }
         })
         .response
         .on_hover_text(if self.has_piper {
-            "The voice for training prompts and debug speech. ⬇ means it downloads (about 60 MB) the first time you try it. Click Save to use it."
+            "The voice for training prompts and debug speech. ⬇ means it downloads (about 60 MB) the first time you try it. Click Save to use it.\nThe robot voice always plays on the system default output, not the sound output chosen above."
         } else {
             "Natural voices need Piper: pipx install piper-tts"
         });
