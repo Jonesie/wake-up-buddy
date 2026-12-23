@@ -64,6 +64,27 @@ fn pause_path() -> PathBuf {
     crate::metrics::default_dir().join("pause-request")
 }
 
+/// Debug speech is on while this file exists. The app removes it when it
+/// starts, so the setting never outlives a restart.
+pub fn debug_speech_path() -> PathBuf {
+    crate::metrics::default_dir().join("debug-speech")
+}
+
+pub fn set_debug_speech(path: &Path, on: bool) {
+    if on {
+        if let Some(d) = path.parent() {
+            let _ = std::fs::create_dir_all(d);
+        }
+        let _ = std::fs::write(path, "");
+    } else {
+        let _ = std::fs::remove_file(path);
+    }
+}
+
+pub fn debug_speech_on(path: &Path) -> bool {
+    path.exists()
+}
+
 /// Ask the running watcher to pause for `d` (zero = resume now).
 pub fn request_pause(d: Duration) {
     let until = SystemTime::now() + d;
@@ -134,6 +155,17 @@ impl ConfigWatcher {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn debug_speech_flag_on_and_off() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("sub/debug-speech");
+        assert!(!debug_speech_on(&p));
+        set_debug_speech(&p, true);
+        assert!(debug_speech_on(&p));
+        set_debug_speech(&p, false);
+        assert!(!debug_speech_on(&p));
+    }
     use crate::config::{save_config, Config};
     use crate::watcher::Status;
     use std::time::{Duration, SystemTime};

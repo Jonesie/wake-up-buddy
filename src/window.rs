@@ -57,6 +57,8 @@ struct App {
     /// A voice being downloaded in the background.
     downloading: Option<(String, std::process::Child)>,
     has_piper: bool,
+    /// Debug speech: not a saved setting, it goes off when the app restarts.
+    debug_speech: bool,
 }
 
 impl App {
@@ -84,6 +86,7 @@ impl App {
             msg: None,
             downloading: None,
             has_piper: crate::speech::piper().is_some(),
+            debug_speech: crate::sync::debug_speech_on(&crate::sync::debug_speech_path()),
         })
     }
 
@@ -617,7 +620,10 @@ impl eframe::App for App {
                             ui.end_row();
 
                             ui.label("");
-                            ui.checkbox(&mut self.draft.snapshots_enabled, "Keep a photo of each doze");
+                            ui.horizontal(|ui| {
+                                ui.checkbox(&mut self.draft.snapshots_enabled, "Keep a photo of each doze");
+                                ui.add_enabled(self.draft.snapshots_enabled, egui::Checkbox::new(&mut self.draft.shutter_enabled, "Click when a photo is kept"));
+                            });
                             ui.end_row();
 
                             ui.label("Photo folder");
@@ -631,8 +637,12 @@ impl eframe::App for App {
                             ui.end_row();
 
                             ui.label("Debug");
-                            ui.checkbox(&mut self.draft.speak_tracking, "Say tracking changes out loud")
-                                .on_hover_text("Speaks after each check when something changes: \"Awake\", \"Head down, 1 of 3\", \"No face\"…");
+                            if ui.checkbox(&mut self.debug_speech, "Say tracking changes out loud")
+                                .on_hover_text("Speaks after each check when something changes: \"Awake\", \"Head down, 1 of 3\", \"No face\"…\nTakes effect now, without Save, and switches off when Wake Up Buddy restarts.")
+                                .changed()
+                            {
+                                crate::sync::set_debug_speech(&crate::sync::debug_speech_path(), self.debug_speech);
+                            }
                             ui.end_row();
                         });
                         ui.add_space(8.0);

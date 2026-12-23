@@ -276,6 +276,10 @@ fn test_alarm(sound_only: bool, keepalive_secs: Option<u64>, sound: Option<&str>
     let mut s = audio::RodioSound::new(cfg.keepalive_amplitude, &cfg.audio_device)?;
     // Give the move to the chosen output a moment before the first sound.
     std::thread::sleep(Duration::from_millis(400));
+    if keepalive_secs.is_none() && cfg.snapshots_enabled && cfg.shutter_enabled {
+        s.shutter(); // what you'd hear as the photo is kept
+        std::thread::sleep(Duration::from_millis(300));
+    }
     if let Some(secs) = keepalive_secs {
         s.start_keepalive();
         std::thread::sleep(Duration::from_secs(secs));
@@ -299,6 +303,9 @@ fn run() -> anyhow::Result<()> {
     let metrics = Arc::new(metrics::Metrics::open(&metrics::default_dir())?);
     let handle = watcher::Handle::new();
     handle.update_config(cfg.clone());
+    // Debug speech never outlives a restart.
+    let debug_file = sync::debug_speech_path();
+    sync::set_debug_speech(&debug_file, false);
 
     // The watcher owns thread-bound things (audio device), so it's built on its own thread.
     let (wcfg, wmetrics, whandle) = (cfg.clone(), metrics.clone(), handle.clone());
@@ -354,6 +361,7 @@ fn run() -> anyhow::Result<()> {
             if let Some(c) = config_watch.changed() {
                 handle.update_config(c);
             }
+            handle.set_speak_tracking(sync::debug_speech_on(&debug_file));
             match pause_watch.changed(std::time::SystemTime::now()) {
                 Some(d) if d.is_zero() => handle.resume(),
                 Some(d) => handle.pause(d),

@@ -77,6 +77,7 @@ struct Control {
     live: Option<crate::detector::Live>,
     pause_for: Option<Duration>,
     resume: bool,
+    speak: Option<bool>,
     stop: bool,
 }
 
@@ -109,6 +110,10 @@ impl Handle {
         let mut c = self.lock();
         c.cfg = Some(cfg);
         c.pending_cfg = true;
+    }
+    /// Debug speech on or off (not part of the saved settings).
+    pub fn set_speak_tracking(&self, on: bool) {
+        self.lock().speak = Some(on);
     }
     pub fn stop(&self) {
         self.lock().stop = true;
@@ -195,13 +200,14 @@ impl Watcher {
     }
 
     fn apply_control(&mut self) {
-        let (cfg, pause_for, resume) = {
+        let (cfg, pause_for, resume, speak) = {
             let mut c = self.handle.lock();
             let cfg = if c.pending_cfg { c.cfg.clone() } else { None };
             c.pending_cfg = false;
-            (cfg, c.pause_for.take(), std::mem::take(&mut c.resume))
+            (cfg, c.pause_for.take(), std::mem::take(&mut c.resume), c.speak)
         };
-        if let Some(cfg) = cfg {
+        if let Some(mut cfg) = cfg {
+            cfg.speak_tracking = self.cfg.speak_tracking; // not a saved setting: keep it
             if cfg.audio_device != self.cfg.audio_device {
                 self.d.sound.set_device(&cfg.audio_device);
             }
@@ -210,6 +216,9 @@ impl Watcher {
             if !self.cfg.keepalive_enabled {
                 self.d.sound.stop_keepalive();
             }
+        }
+        if let Some(on) = speak {
+            self.cfg.speak_tracking = on;
         }
         let wall = (self.d.wall)();
         if let Some(p) = pause_for {
@@ -310,7 +319,9 @@ impl Watcher {
             && let Some(f) = Self::pick_photo(frames, readings) {
                 match crate::snapshot::save_snapshot(f, &self.cfg.snapshot_dir, ts) {
                     Ok(p) => {
-                        self.d.sound.shutter();
+                        if self.cfg.shutter_enabled {
+                            self.d.sound.shutter();
+                        }
                         photo = p.file_name().map(|n| n.to_string_lossy().to_string());
                     }
                     Err(e) => self.d.metrics.record_event(ts, "snapshot_error", &e.to_string()),
@@ -549,6 +560,18 @@ mod tests {
     }
 
     #[test]
+    fn shutter_off_keeps_the_photo_silently() {
+        let pics = tempfile::tempdir().unwrap();
+        let cfg = Config { snapshots_enabled: true, shutter_enabled: false, snapshot_dir: pics.path().to_path_buf(), ..Config::default() };
+        let mut r = rig(cfg, vec![Ok(vec![10; 5]), Ok(vec![190; 5]), Ok(vec![190; 5])]);
+        for _ in 0..3 {
+            r.w.step();
+        }
+        assert_eq!(std::fs::read_dir(pics.path()).unwrap().count(), 1);
+        assert_eq!(r.seen.borrow().shutters, 0);
+    }
+
+    #[test]
     fn unwritable_snapshot_dir_still_alarms() {
         let tmp = tempfile::tempdir().unwrap();
         let file = tmp.path().join("a-file");
@@ -620,6 +643,18 @@ mod tests {
             r.w.step();
         }
         assert_eq!(r.seen.borrow().said, ["Awake", "No face", "Awake"]);
+    }
+
+    #[test]
+    fn debug_speech_switched_on_by_handle_survives_a_settings_change() {
+        let mut r = rig(Config::default(), vec![Ok(vec![10; 5]), Ok(vec![0; 5]), Ok(vec![10; 5])]);
+        r.w.handle().set_speak_tracking(true);
+        r.w.step();
+        r.w.handle().update_config(Config { alarm_message: "Hi".into(), ..Config::default() });
+        r.w.step();
+        r.w.handle().set_speak_tracking(false);
+        r.w.step();
+        assert_eq!(r.seen.borrow().said, ["Awake", "No face"]);
     }
 
     #[test]

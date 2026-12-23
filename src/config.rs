@@ -89,13 +89,20 @@ pub struct Config {
     pub keepalive_amplitude: f32,
     pub snapshots_enabled: bool,
     pub snapshot_dir: PathBuf,
+    /// Play a camera click when a photo is kept.
+    pub shutter_enabled: bool,
     pub alarm_sound: AlarmSound,
     /// Sound output (PipeWire sink name); empty means the system default.
     pub audio_device: String,
     /// Voice for spoken prompts: a Piper voice id, or "" for the robot voice.
     pub voice: String,
     /// Debug: say out loud whenever tracking changes (awake, head down…).
+    /// Never saved: switched on from the window, off again at restart.
+    #[serde(skip)]
     pub speak_tracking: bool,
+    /// An early build saved `speak_tracking`; accept it and drop it.
+    #[serde(rename = "speak_tracking", default, skip_serializing)]
+    pub old_speak_tracking: bool,
     /// Normal head pitch and eye openness from training: used until enough
     /// is learned live, so a restart doesn't start from nothing.
     pub trained_pitch: Option<f32>,
@@ -197,10 +204,12 @@ impl Default for Config {
             keepalive_amplitude: 0.001,
             snapshots_enabled: false,
             snapshot_dir: home().join("Pictures/wake-up-buddy"),
+            shutter_enabled: true,
             alarm_sound: AlarmSound::Nuclear,
             audio_device: String::new(),
             voice: String::new(),
             speak_tracking: false,
+            old_speak_tracking: false,
             trained_pitch: None,
             trained_ear: None,
             alarm_message: "WAKE UP!".into(),
@@ -309,6 +318,16 @@ mod tests {
         assert_eq!((t.alarm_sound, t.alarm_message.as_str()), (AlarmSound::CatPaw, "Oi!"));
         assert_eq!(AlarmSound::parse("mother"), Some(AlarmSound::Mother));
         assert_eq!(AlarmSound::parse("x"), None);
+    }
+
+    #[test]
+    fn debug_speech_is_never_saved_or_loaded() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("c.toml");
+        save_config(&Config { speak_tracking: true, ..Config::default() }, &p).unwrap();
+        assert!(!std::fs::read_to_string(&p).unwrap().contains("speak_tracking"));
+        std::fs::write(&p, "speak_tracking = true\n").unwrap();
+        assert!(!load_config(&p).unwrap().speak_tracking, "an old saved value is ignored");
     }
 
     #[test]
