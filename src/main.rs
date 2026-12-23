@@ -22,7 +22,7 @@ use face::Analyser;
 use std::time::{Duration, Instant};
 
 #[derive(Parser)]
-#[command(name = "wake-up-buddy", about = "Wakes you up if you doze off at your desk")]
+#[command(name = "wake-up-buddy", version, about = "Wakes you up if you doze off at your desk")]
 struct Cli {
     #[command(subcommand)]
     cmd: Option<Cmd>,
@@ -384,4 +384,18 @@ fn run() -> anyhow::Result<()> {
         anyhow::Ok(())
     })?;
     watcher_thread.join().map_err(|_| anyhow::anyhow!("watcher thread panicked"))?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use clap::Parser;
+
+    #[test]
+    fn version_flag_prints_the_version() {
+        use clap::CommandFactory;
+        assert_eq!(Cli::command().get_version(), Some(env!("CARGO_PKG_VERSION")));
+        let e = Cli::try_parse_from(["wake-up-buddy", "--version"]).err().expect("--version exits");
+        assert_eq!(e.kind(), clap::error::ErrorKind::DisplayVersion);
+    }
 }
