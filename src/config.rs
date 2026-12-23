@@ -90,6 +90,8 @@ pub struct Config {
     pub snapshots_enabled: bool,
     pub snapshot_dir: PathBuf,
     pub alarm_sound: AlarmSound,
+    /// Sound output (PipeWire sink name); empty means the system default.
+    pub audio_device: String,
     /// Shown on the flash screen.
     pub alarm_message: String,
 }
@@ -182,6 +184,7 @@ impl Default for Config {
             snapshots_enabled: false,
             snapshot_dir: home().join("Pictures/wake-up-buddy"),
             alarm_sound: AlarmSound::Nuclear,
+            audio_device: String::new(),
             alarm_message: "WAKE UP!".into(),
         }
     }

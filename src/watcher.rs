@@ -190,6 +190,9 @@ impl Watcher {
             (cfg, c.pause_for.take(), std::mem::take(&mut c.resume))
         };
         if let Some(cfg) = cfg {
+            if cfg.audio_device != self.cfg.audio_device {
+                self.d.sound.set_device(&cfg.audio_device);
+            }
             self.detector.set_config(cfg.clone());
             self.cfg = cfg;
             if !self.cfg.keepalive_enabled {
@@ -350,6 +353,7 @@ mod tests {
     #[derive(Default)]
     struct Seen {
         keepalive: bool,
+        device: Option<String>,
         alarms: u32,
     }
     type S = Rc<RefCell<Seen>>;
@@ -387,6 +391,9 @@ mod tests {
         }
         fn start_alarm(&mut self, _: crate::config::AlarmSound) {}
         fn stop_alarm(&mut self) {}
+        fn set_device(&mut self, d: &str) {
+            self.0.borrow_mut().device = Some(d.to_string());
+        }
     }
     struct FakeInhibit(Arc<Mutex<bool>>);
     impl Inhibit for FakeInhibit {
@@ -569,6 +576,20 @@ mod tests {
         r.w.step();
         assert_eq!(r.w.handle().status(), Status::Watching);
         assert!(read(&r.metrics_dir, "events.csv").contains("resumed"));
+    }
+
+    #[test]
+    fn changing_the_sound_output_moves_the_sound() {
+        let mut r = rig(Config::default(), vec![Ok(vec![10; 5]), Ok(vec![10; 5]), Ok(vec![10; 5])]);
+        r.w.step();
+        assert_eq!(r.seen.borrow().device, None);
+        r.w.handle().update_config(Config { audio_device: "alsa_output.hdmi-stereo".into(), ..Config::default() });
+        r.w.step();
+        assert_eq!(r.seen.borrow().device.as_deref(), Some("alsa_output.hdmi-stereo"));
+        r.seen.borrow_mut().device = None;
+        r.w.handle().update_config(Config { audio_device: "alsa_output.hdmi-stereo".into(), alarm_message: "Hi".into(), ..Config::default() });
+        r.w.step();
+        assert_eq!(r.seen.borrow().device, None, "unchanged output: left alone");
     }
 
     #[test]

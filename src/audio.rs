@@ -185,12 +185,85 @@ impl rodio::Source for PinkNoise {
     }
 }
 
+/// Sound outputs (PipeWire sinks) as (name, description), from `pactl -f json list sinks`.
+pub fn parse_sinks(json: &str) -> Vec<(String, String)> {
+    let v: serde_json::Value = serde_json::from_str(json).unwrap_or_default();
+    v.as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|s| Some((s["name"].as_str()?.to_string(), s["description"].as_str().unwrap_or("").to_string())))
+        .collect()
+}
+
+/// Our playback streams: those whose client belongs to process `pid`.
+fn our_streams(clients: &str, inputs: &str, pid: u32) -> Vec<u64> {
+    let parse = |j: &str| serde_json::from_str::<serde_json::Value>(j).unwrap_or_default();
+    let pid = pid.to_string();
+    let ours: Vec<u64> = parse(clients)
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|c| c["properties"]["application.process.id"].as_str() == Some(pid.as_str()))
+        .filter_map(|c| num(&c["index"]))
+        .collect();
+    parse(inputs)
+        .as_array()
+        .into_iter()
+        .flatten()
+        // pactl gives the client as a string ("531"), the index as a number.
+        .filter(|i| num(&i["client"]).is_some_and(|c| ours.contains(&c)))
+        .filter_map(|i| num(&i["index"]))
+        .collect()
+}
+
+fn num(v: &serde_json::Value) -> Option<u64> {
+    v.as_u64().or_else(|| v.as_str()?.parse().ok())
+}
+
+fn pactl(args: &[&str]) -> Option<String> {
+    let out = std::process::Command::new("pactl").args(args).output().ok()?;
+    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).to_string())
+}
+
+/// The sound outputs on this computer.
+pub fn list_outputs() -> Vec<(String, String)> {
+    pactl(&["-f", "json", "list", "sinks"]).map(|j| parse_sinks(&j)).unwrap_or_default()
+}
+
+/// Send this process's sound to `device` (a sink name; empty = the system
+/// default). Runs in the background: the stream can take a moment to appear.
+pub fn route_to(device: &str) {
+    let device = device.trim().to_string();
+    std::thread::spawn(move || {
+        let target = if device.is_empty() { pactl(&["get-default-sink"]).map(|s| s.trim().to_string()) } else { Some(device) };
+        let Some(target) = target else { return };
+        for _ in 0..20 {
+            let (Some(c), Some(i)) = (pactl(&["-f", "json", "list", "clients"]), pactl(&["-f", "json", "list", "sink-inputs"])) else { return };
+            let streams = our_streams(&c, &i, std::process::id());
+            if std::env::var_os("WUB_DEBUG").is_some() {
+                eprintln!("debug: sound streams {streams:?} -> {target}");
+            }
+            if !streams.is_empty() {
+                for s in streams {
+                    if pactl(&["move-sink-input", &s.to_string(), &target]).is_none() {
+                        eprintln!("sound: can't move to {target}");
+                    }
+                }
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    });
+}
+
 /// Everything the watcher needs from the speakers. All methods are idempotent.
 pub trait Sound {
     fn start_keepalive(&mut self);
     fn stop_keepalive(&mut self);
     fn start_alarm(&mut self, kind: AlarmSound);
     fn stop_alarm(&mut self);
+    /// Use this output (sink name; empty = system default).
+    fn set_device(&mut self, _device: &str) {}
 }
 
 const RATE: u32 = 48000;
@@ -205,9 +278,12 @@ pub struct RodioSound {
 }
 
 impl RodioSound {
-    pub fn new(keepalive_amplitude: f32) -> anyhow::Result<Self> {
+    pub fn new(keepalive_amplitude: f32, device: &str) -> anyhow::Result<Self> {
         let mut handle = rodio::DeviceSinkBuilder::open_default_sink()?;
         handle.log_on_drop(false);
+        // Always route, even to the default: PipeWire remembers the last
+        // output per app and would otherwise reuse it.
+        route_to(device);
         Ok(Self { handle, amplitude: keepalive_amplitude, keepalive: None, alarm: None })
     }
 }
@@ -240,6 +316,9 @@ impl Sound for RodioSound {
         if let Some(p) = self.alarm.take() {
             p.stop();
         }
+    }
+    fn set_device(&mut self, device: &str) {
+        route_to(device);
     }
 }
 
@@ -299,6 +378,26 @@ mod tests {
         let (intro, lp) = alarm_parts(AlarmSound::Mother, 48000);
         assert!(peak(&lp) > 0.5 && peak(&lp) <= 1.0);
         assert!(peak(&intro) < peak(&lp));
+    }
+
+    #[test]
+    fn lists_sinks_by_name_and_description() {
+        let j = r#"[{"index":161,"name":"alsa_output.iec958-stereo","description":"Built-in Audio Digital Stereo (IEC958)"},
+                    {"index":619,"name":"alsa_output.hdmi-stereo","description":"HDMI"}]"#;
+        assert_eq!(parse_sinks(j), vec![
+            ("alsa_output.iec958-stereo".to_string(), "Built-in Audio Digital Stereo (IEC958)".to_string()),
+            ("alsa_output.hdmi-stereo".to_string(), "HDMI".to_string()),
+        ]);
+        assert!(parse_sinks("not json").is_empty());
+    }
+
+    #[test]
+    fn finds_only_this_processes_streams() {
+        let clients = r#"[{"index":531,"properties":{"application.process.id":"42"}},
+                          {"index":309,"properties":{"application.process.id":"7"}}]"#;
+        let inputs = r#"[{"index":532,"client":"531"},{"index":310,"client":"309"},{"index":600,"client":531}]"#;
+        assert_eq!(our_streams(clients, inputs, 42), vec![532, 600]);
+        assert!(our_streams(clients, inputs, 99).is_empty());
     }
 
     #[test]

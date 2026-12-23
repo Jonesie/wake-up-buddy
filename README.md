@@ -15,7 +15,7 @@ Everything stays on your machine. No frame is ever sent anywhere. The only image
 - Two suspicious bursts in a row (eyes closed in at least 4 of 5 frames, or head down and still) set off the alarm. Looking down at notes or your phone doesn't count, because your eyes are open. A head that's lower than your normal (7° by default) and hasn't moved for 3 checks in a row, 15 s apart, also counts, whatever your eyes look like; all three are settable.
 - Typing or using the mouse on the Linux machine counts as proof you're awake. No typing proves nothing, so the camera still decides. It only notices *that* you've used the keyboard, never what you typed.
 - The alarm stops when the camera sees you awake for about 3 seconds, when you click or press a key on the flashing screen, or after 60 seconds.
-- While you're at your desk it keeps the screen from locking. It can also play near-silent noise so speakers that go to sleep on silence stay awake for the alarm.
+- While you're at your desk it keeps the screen from locking. It can also play near-silent noise so speakers that go to sleep on silence stay awake for the alarm, or you can pick a different **sound output** (such as HDMI) that doesn't go to sleep.
 - Three alarms to choose from: **Cat's Paw** (gentle paw taps and a soft bell), **Mother** ("Wake up, lazy head!") and **Nuclear Fallout Warning** (a wailing siren). The flash colours match, and you can set your own message.
 - A tray icon gives you **Open Wake Up Buddy**, **Pause 1 hour**, **Resume**, **Test alarm** and **Quit**.
 - The Wake Up Buddy window shows checks, time at your desk, near misses, alarms by hour, the alarm list with photos, and settings.

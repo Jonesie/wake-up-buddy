@@ -45,6 +45,7 @@ struct App {
     work_text: (String, String),
     status: Option<Status>,
     live: Option<(Live, Duration)>,
+    outputs: Vec<(String, String)>,
     today: Summary,
     by_hour: [u32; 24],
     alarms: Vec<AlarmRow>,
@@ -67,6 +68,7 @@ impl App {
             saved,
             status: None,
             live: None,
+            outputs: crate::audio::list_outputs(),
             today: Summary { checks: 0, present_minutes: 0.0, suspicious: 0, alarms: 0 },
             by_hour: [0; 24],
             alarms: vec![],
@@ -78,6 +80,7 @@ impl App {
 
     fn refresh(&mut self) {
         let today = chrono::Local::now().date_naive();
+        self.outputs = crate::audio::list_outputs();
         self.status = crate::sync::read_status(&crate::sync::status_path(), SystemTime::now());
         self.today = self.metrics.today_summary(today);
         self.by_hour = self.metrics.alarms_by_hour(today - chrono::Days::new(30));
@@ -425,13 +428,34 @@ impl eframe::App for App {
                                 if ui.button("▶ Try it").on_hover_text("Plays it for 6 seconds with the flash").clicked()
                                     && let Ok(exe) = std::env::current_exe() {
                                         let _ = std::process::Command::new(exe)
-                                            .args(["test-alarm", "--seconds", "6", "--sound", self.draft.alarm_sound.as_str(), "--message", self.draft.alarm_message.trim()])
+                                            .args(["test-alarm", "--seconds", "6", "--sound", self.draft.alarm_sound.as_str(), "--message", self.draft.alarm_message.trim(), "--device", self.draft.audio_device.as_str()])
                                             .spawn();
                                     }
                             });
                             ui.end_row();
 
-                            ui.label("Message on the flash");
+                            ui.label("Sound output");
+                        ui.horizontal(|ui| {
+                            let current = if self.draft.audio_device.is_empty() {
+                                "System default".to_string()
+                            } else {
+                                self.outputs
+                                    .iter()
+                                    .find(|o| o.0 == self.draft.audio_device)
+                                    .map_or(format!("{} (not connected)", self.draft.audio_device), |o| o.1.clone())
+                            };
+                            egui::ComboBox::from_id_salt("output").width(380.0).selected_text(current).show_ui(ui, |ui| {
+                                ui.selectable_value(&mut self.draft.audio_device, String::new(), "System default");
+                                for (name, desc) in &self.outputs {
+                                    ui.selectable_value(&mut self.draft.audio_device, name.clone(), desc);
+                                }
+                            });
+                        })
+                        .response
+                        .on_hover_text("Where the alarm and the speaker keep-alive play. Pick one that doesn't go to sleep, like HDMI.");
+                        ui.end_row();
+
+                        ui.label("Message on the flash");
                             ui.add(egui::TextEdit::singleline(&mut self.draft.alarm_message).char_limit(40).desired_width(260.0));
                             ui.end_row();
 

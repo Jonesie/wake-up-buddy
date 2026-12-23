@@ -64,6 +64,9 @@ enum Cmd {
         /// Text on the flash (default: the one in settings)
         #[arg(long)]
         message: Option<String>,
+        /// Sound output name (default: the one in settings; "" = system default)
+        #[arg(long)]
+        device: Option<String>,
     },
     /// Internal: show the flashing overlay (used by the alarm)
     #[command(hide = true)]
@@ -97,7 +100,7 @@ fn main() -> anyhow::Result<()> {
         }
         Cmd::AngleCheck { camera, seconds, guided } => if guided { guided_check(&camera, seconds) } else { angle_check(&camera, seconds) },
         Cmd::DebugFrame { camera, out } => debug_frame(&camera, &out),
-        Cmd::TestAlarm { sound_only, keepalive_secs, sound, seconds, message } => test_alarm(sound_only, keepalive_secs, sound.as_deref(), seconds, message),
+        Cmd::TestAlarm { sound_only, keepalive_secs, sound, seconds, message, device } => test_alarm(sound_only, keepalive_secs, sound.as_deref(), seconds, message, device),
         Cmd::Overlay { style, message } => overlay::run_overlay(config::AlarmSound::parse(&style).unwrap_or_default(), message),
     }
 }
@@ -234,7 +237,7 @@ fn debug_frame(camera: &str, out: &std::path::Path) -> anyhow::Result<()> {
 }
 
 
-fn test_alarm(sound_only: bool, keepalive_secs: Option<u64>, sound: Option<&str>, seconds: f32, message: Option<String>) -> anyhow::Result<()> {
+fn test_alarm(sound_only: bool, keepalive_secs: Option<u64>, sound: Option<&str>, seconds: f32, message: Option<String>, device: Option<String>) -> anyhow::Result<()> {
     use audio::Sound;
     let mut cfg = config::load_config(&config::config_path()).unwrap_or_default();
     if let Some(name) = sound {
@@ -244,7 +247,12 @@ fn test_alarm(sound_only: bool, keepalive_secs: Option<u64>, sound: Option<&str>
     if let Some(m) = message.filter(|m| !m.trim().is_empty()) {
         cfg.alarm_message = m;
     }
-    let mut s = audio::RodioSound::new(cfg.keepalive_amplitude)?;
+    if let Some(d) = device {
+        cfg.audio_device = d;
+    }
+    let mut s = audio::RodioSound::new(cfg.keepalive_amplitude, &cfg.audio_device)?;
+    // Give the move to the chosen output a moment before the first sound.
+    std::thread::sleep(Duration::from_millis(400));
     if let Some(secs) = keepalive_secs {
         s.start_keepalive();
         std::thread::sleep(Duration::from_secs(secs));
@@ -278,7 +286,7 @@ fn run() -> anyhow::Result<()> {
             camera: Box::new(watcher::RealCamera::new(&wcfg.camera_name)),
             analyser: Box::new(face::OnnxAnalyser::new()?),
             alarm: Box::new(alarm::Alarm::default()),
-            sound: Box::new(audio::RodioSound::new(wcfg.keepalive_amplitude)?),
+            sound: Box::new(audio::RodioSound::new(wcfg.keepalive_amplitude, &wcfg.audio_device)?),
             inhibit: inhibit::system_inhibitor(),
             metrics: wmetrics,
             clock: Box::new(move || start.elapsed().as_secs_f64()),
