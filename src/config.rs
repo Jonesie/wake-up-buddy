@@ -294,6 +294,17 @@ mod tests {
     }
 
     #[test]
+    fn readme_example_config_loads() {
+        let readme = include_str!("../README.md");
+        let start = readme.find("```toml\n").expect("toml block") + 8;
+        let block = &readme[start..start + readme[start..].find("```").unwrap()];
+        let c: Config = toml::from_str(block).expect("README example should parse");
+        validate(&c).expect("README example should be valid");
+        assert_eq!(c.slump_checks, 3);
+        assert_eq!(c.audio_device, "");
+    }
+
+    #[test]
     fn defaults_match_spec() {
         let c = Config::default();
         assert_eq!(c.camera_name, "C920");

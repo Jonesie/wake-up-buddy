@@ -2,7 +2,7 @@
 
 Wakes you up if you doze off at your desk.
 
-Wake Up Buddy watches you through a webcam on a Linux desktop. If your eyes stay shut, or your head drops and stays still, it flashes the whole screen red and white and sounds a buzzer until you're awake. It's built for long, boring afternoon meetings, and the computer you're working on doesn't have to be the one running it. The camera decides; typing on the Linux machine only ever counts as proof you're awake.
+Wake Up Buddy watches you through a webcam on a Linux desktop. If your eyes stay shut, or your head drops and stays still, it flashes the whole screen and sounds an alarm until you're awake. It's built for long, boring afternoon meetings, and the computer you're working on doesn't have to be the one running it. The camera decides; typing on the Linux machine only ever counts as proof you're awake.
 
 Everything stays on your machine. No frame is ever sent anywhere. The only image ever saved is an optional photo of each doze (off by default).
 
@@ -10,15 +10,28 @@ Everything stays on your machine. No frame is ever sent anywhere. The only image
 
 ## What it does
 
-- Every 30 seconds (more often during "sleepy time", 1–3 pm unless you change it) it takes a 1-second burst of 5 frames.
-- It finds your face and measures how open your eyes are and how far your head is tilted. It compares these with your own normal from the last 20 minutes.
-- Two suspicious bursts in a row (eyes closed in at least 4 of 5 frames, or head down and still) set off the alarm. Looking down at notes or your phone doesn't count, because your eyes are open. A head that's lower than your normal (7° by default) and hasn't moved for 3 checks in a row, 15 s apart, also counts, whatever your eyes look like; all three are settable.
-- Typing or using the mouse on the Linux machine counts as proof you're awake. No typing proves nothing, so the camera still decides. It only notices *that* you've used the keyboard, never what you typed.
-- The alarm stops when the camera sees you awake for about 3 seconds, when you click or press a key on the flashing screen, or after 60 seconds.
-- While you're at your desk it keeps the screen from locking. It can also play near-silent noise so speakers that go to sleep on silence stay awake for the alarm, or you can pick a different **sound output** (such as HDMI) that doesn't go to sleep.
-- Three alarms to choose from: **Cat's Paw** (gentle paw taps and a soft bell), **Mother** ("Wake up, lazy head!") and **Nuclear Fallout Warning** (a wailing siren). The flash colours match, and you can set your own message.
-- A tray icon gives you **Open Wake Up Buddy**, **Pause 1 hour**, **Resume**, **Test alarm** and **Quit**.
-- The Wake Up Buddy window shows checks, time at your desk, near misses, alarms by hour, the alarm list with photos, and settings.
+- **Work hours only.** It watches between your start and end of day (8:00–18:00 by default) and switches the camera off outside them.
+- **Regular checks.** Every 30 seconds it takes a 1-second burst of 5 frames. During **sleepy time** (13:00–15:00 by default) it checks every 15 seconds.
+- **Your own normal.** It finds your face, measures how open your eyes are and how far your head is tilted, and compares them with your own normal from the last 20 minutes. Your normal is learned while you look awake, including while you type.
+- **Eyes shut.** Eyes closed in at least 4 of 5 frames, two checks in a row, sets off the alarm.
+- **Head down and still.** A head that's lower than your normal (7° by default) and hasn't moved for 3 checks in a row, 15 s apart, also sets it off, whatever your eyes look like. This is the one that works with glasses. All three numbers are settable. Looking down at your phone or notes usually means moving, which resets the count.
+- **Typing means awake.** Typing or using the mouse on the Linux machine in the last 20 seconds counts as proof you're awake. No typing proves nothing, so the camera still decides. It only notices *that* you used the keyboard or mouse, never what you typed.
+- **Stopping the alarm.** It stops when the camera sees you awake for about 3 seconds, when you click or press a key on the flashing screen, or after 60 seconds. After an alarm it waits 2 minutes before it can ring again.
+- **Screen and speakers.** While you're at your desk it keeps the screen from locking. Pick the **sound output** the alarm plays on (for example HDMI, which doesn't go to sleep), or have it play near-silent noise so speakers that sleep on silence stay awake.
+- **Three alarms:** **Cat's Paw** (gentle paw taps and a soft bell), **Mother** ("Wake up, lazy head!") and **Nuclear Fallout Warning** (a wailing siren). The flash colours match, and you can set your own message.
+- **Tray icon** (a twin-bell alarm clock) with **Open Wake Up Buddy**, **Pause 1 hour**, **Resume**, **Test alarm** and **Quit**.
+
+## The window
+
+Open it from the tray icon, or run `wake-up-buddy window`. Each section folds open and shut:
+
+- **Today:** checks, time at your desk, near misses and alarms.
+- **Live tracking:** what the last check saw, updated every second: whether your face was found, your head angle against your normal, how far below normal it is, the head-down count so far, how much you moved, eye openness, whether you're typing, the result, and when the next check is. Handy for seeing why it did or didn't ring.
+- **Alarms by hour** over the last 30 days, with sleepy time shaded.
+- **Alarms:** each one with why it rang, how it was stopped, how long you took to wake, and the photo if photos are on.
+- **Settings** (folded by default): alarm sound with a **Try it** button, sound output, message, check interval, work hours, sleepy time, the head-down rule, speaker keep-alive, photos and their folder. Saved settings take effect within a couple of seconds, with no restart.
+
+The version number is at the top right.
 
 ## Requirements
 
@@ -66,19 +79,29 @@ That runs the alarm for 10 seconds. Add `--sound cat_paw`, `--sound mother` or `
 
 ## Settings
 
-The window covers the everyday ones: alarm sound and message, photos on or off and their folder, work hours (it switches off outside them, 8:00–18:00 unless you change it), check interval, sleepy time, and keeping the speakers awake. Everything else goes in `~/.config/wake-up-buddy/config.toml`. Only the values you change need to be in the file:
+The window covers the everyday ones. Everything is stored in `~/.config/wake-up-buddy/config.toml`, and only the values you change need to be in the file:
 
 ```toml
-camera_name = "C920"      # part of the webcam's name
-interval_s = 30
-ear_closed_ratio = 0.66   # eyes count as closed below 66% of your normal
-head_down_deg = 25
+camera_name = "C920"         # part of the webcam's name
+interval_s = 30              # seconds between checks
+work_start = "08:00"         # off outside work hours
+work_end = "18:00"
+sleepy_start = "13:00"       # check more often in this range
+sleepy_end = "15:00"
+sleepy_interval_s = 15
+slump_head_deg = 7           # head this far below normal...
+slump_checks = 3             # ...and still for this many checks in a row...
+slump_followup_s = 15        # ...this far apart rings the alarm
+ear_closed_ratio = 0.66      # eyes count as closed below 66% of your normal
 alarm_max_s = 60
-alarm_sound = "cat_paw"   # cat_paw, mother or nuclear
+alarm_sound = "cat_paw"      # cat_paw, mother or nuclear
 alarm_message = "WAKE UP!"
+audio_device = ""            # sound output name from `pactl list short sinks`; "" = system default
 ```
 
 Metrics are plain CSV files in `~/.local/state/wake-up-buddy/`.
+
+To see what every check measured, run it with `WUB_DEBUG=1 wake-up-buddy run`: it prints one line per check.
 
 ## Models
 
