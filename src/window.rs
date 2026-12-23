@@ -18,7 +18,7 @@ const COFFEE_URL: &str = "https://www.buymeacoffee.com/jonesie";
 const LABEL_W: f32 = 150.0;
 const BLUE: Color32 = Color32::from_rgb(0x25, 0x63, 0xEB);
 
-pub fn run_window() -> anyhow::Result<()> {
+pub fn run_window(open: Option<String>) -> anyhow::Result<()> {
     crate::icon::install_desktop_entry();
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
@@ -33,7 +33,7 @@ pub fn run_window() -> anyhow::Result<()> {
             .with_decorations(false),
         ..Default::default()
     };
-    eframe::run_native("Wake Up Buddy", options, Box::new(|_cc| Ok(Box::new(App::new()?))))
+    eframe::run_native("Wake Up Buddy", options, Box::new(|_cc| Ok(Box::new(App::new(open)?))))
         .map_err(|e| anyhow::anyhow!("window: {e}"))
 }
 
@@ -59,12 +59,14 @@ struct App {
     /// A voice being downloaded in the background.
     downloading: Option<(String, std::process::Child)>,
     has_piper: bool,
+    /// Section to open on start instead of the usual (`window --open`).
+    open: Option<String>,
     /// Debug speech: not a saved setting, it goes off when the app restarts.
     debug_speech: bool,
 }
 
 impl App {
-    fn new() -> anyhow::Result<Self> {
+    fn new(open: Option<String>) -> anyhow::Result<Self> {
         let cfg_path = crate::config::config_path();
         let saved = crate::config::load_config(&cfg_path).unwrap_or_default();
         Ok(Self {
@@ -88,6 +90,7 @@ impl App {
             msg: None,
             downloading: None,
             has_piper: crate::speech::piper().is_some(),
+            open,
             debug_speech: crate::sync::debug_speech_on(&crate::sync::debug_speech_path()),
         })
     }
@@ -524,12 +527,14 @@ impl eframe::App for App {
 
                 // Until training has been applied, open the setup sections.
                 let first_run = self.saved.trained_pitch.is_none();
-                egui::CollapsingHeader::new(RichText::new("Training").strong()).default_open(first_run).show(ui, |ui| {
+                let open = self.open.clone();
+                let open_at_start = |name: &str| open.as_deref().map_or(first_run, |o| o == name);
+                egui::CollapsingHeader::new(RichText::new("Training").strong()).default_open(open_at_start("training")).show(ui, |ui| {
                     self.training_panel(ui);
                 });
                 ui.add_space(14.0);
 
-                egui::CollapsingHeader::new(RichText::new("Settings").strong()).default_open(first_run).show(ui, |ui| {
+                egui::CollapsingHeader::new(RichText::new("Settings").strong()).default_open(open_at_start("settings")).show(ui, |ui| {
                     egui::Frame::group(ui.style()).inner_margin(12.0).show(ui, |ui| {
                         ui.set_width(ui.available_width());
                         egui::Grid::new("settings_times").num_columns(2).min_col_width(LABEL_W).spacing([16.0, 10.0]).show(ui, |ui| {

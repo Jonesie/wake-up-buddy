@@ -19,14 +19,15 @@ Everything stays on your machine. No frame is ever sent anywhere. The only image
 - **Stopping the alarm.** It stops when the camera sees you awake for about 3 seconds, when you click or press a key on the flashing screen, or after 60 seconds. After an alarm it waits 2 minutes before it can ring again.
 - **Screen and speakers.** While you're at your desk it keeps the screen from locking. Pick the **sound output** the alarm plays on (for example HDMI, which doesn't go to sleep), or have it play near-silent noise so speakers that sleep on silence stay awake.
 - **Three alarms:** **Cat's Paw** (gentle paw taps and a soft bell), **Mother** ("Wake up, lazy head!") and **Nuclear Fallout Warning** (a wailing siren). The flash colours match, and you can set your own message.
+- **Trained on you.** A one-minute guided session learns what you look like awake and asleep, and suggests settings to match. See [Training](#training).
 - **Tray icon** (a twin-bell alarm clock) with **Open Wake Up Buddy**, **Pause 1 hour**, **Resume**, **Test alarm** and **Quit**.
 
 ## The window
 
 Open it from the tray icon, or run `wake-up-buddy window`. Each section folds open and shut. Training and Settings come first, and start open until you've applied a training:
 
-- **Training:** click **Start training** and it talks you through two poses, about a minute in all. First 20 seconds sitting normally, then 20 seconds pretending to be asleep (head down, eyes shut, still) while it counts down out loud. The watcher pauses meanwhile. It then suggests a head-down angle, a stillness limit and (if your eyes can be read) an eyes-closed level from your own numbers; click **Apply** to use them. Your normal head angle is then remembered across restarts. Only numbers are kept, never pictures. You can also run `wake-up-buddy train`.
-- **Settings:** alarm sound with a **Try it** button, sound output, voice, message, check interval, work hours and sleepy time first; then **Audio** (alarm sound, flash message, sound output, voice, camera click); then **Monitoring** (the head-down rule, speaker keep-alive, photos and their folder); and a debug option that says each tracking change out loud ("Awake", "Head down, 1 of 3", "No face"). The debug option works straight away without Save, and switches off when Wake Up Buddy restarts. Saved settings take effect within a couple of seconds, with no restart.
+- **Training:** teach it what you look like awake and asleep. See [Training](#training) below.
+- **Settings:** see [Settings](#settings) below.
 - **Today:** checks, time at your desk, near misses and alarms.
 - **Live tracking:** what the last check saw, updated every second: whether your face was found, your head angle against your normal, how far below normal it is, the head-down count so far, how much you moved, eye openness, whether you're typing, the result, and when the next check is. Handy for seeing why it did or didn't ring.
 - **Alarms by hour** over the last 30 days, with sleepy time shaded.
@@ -37,6 +38,25 @@ The version number is at the top right.
 ### Voices
 
 Spoken prompts use the built-in robot voice (speech-dispatcher) unless you pick a natural one under **Settings → Voice**. The natural voices come from [Piper](https://github.com/rhasspy/piper) (install it with `pipx install piper-tts`). Each voice downloads once, about 60 MB, the first time you try it, into `~/.local/share/wake-up-buddy/voices/`. Spoken phrases are cached in `~/.cache/wake-up-buddy/speech/`, so the training countdown plays on time.
+
+## Training
+
+Everyone sits differently, so it helps to show Wake Up Buddy what *you* look like awake and asleep. It takes about a minute.
+
+![The Training section](docs/images/training.png)
+
+1. Open the window, expand **Training** and click **Start training** (or run `wake-up-buddy train`).
+2. When it asks, sit normally and look at your screen as you would in a meeting. It measures you for 20 seconds.
+3. Then pretend you've fallen asleep: let your head drop, close your eyes and keep still. It counts down out loud ("15… 10… 5, 4, 3, 2, 1") so you know when to stop, then says "Done".
+4. Back in the window you'll see your head angle, eye openness and how often your face was found in each pose, with suggested settings:
+   - **Head down** means your head is more than half-way from your awake angle to your asleep angle.
+   - **Still** means moving less than 1.5 times what you wobbled while "asleep" (at least 10%).
+   - **Eyes closed** sits half-way between your open and shut eyes. If they read about the same (glasses can do that) it says so and leaves that setting alone.
+5. Click **Apply** to use them. Your normal head angle is then remembered across restarts, so it works straight away after a reboot.
+
+The watcher pauses while you train, so it won't ring at your pretend nap. Only the numbers are saved (in `~/.local/state/wake-up-buddy/training.json`), never pictures. If it can't see your face, or your head barely moves, it says so and suggests nothing; try again with your head dropping further.
+
+Until you've applied a training, Training and Settings start open at the top of the window.
 
 ## Requirements
 
@@ -84,7 +104,31 @@ That runs the alarm for 10 seconds. Add `--sound cat_paw`, `--sound mother` or `
 
 ## Settings
 
-The window covers the everyday ones. Everything is stored in `~/.config/wake-up-buddy/config.toml`, and only the values you change need to be in the file:
+Open the window and expand **Settings**. Click **Save** (it turns blue when something has changed) and the changes take effect within a couple of seconds, with no restart.
+
+![The Settings section](docs/images/settings.png)
+
+**At the top: when to watch**
+- **Check every:** seconds between checks (30 by default).
+- **Work hours:** it only watches between these times, and the camera stays off outside them. Untick to watch all day.
+- **Sleepy time:** a riskier stretch, after lunch by default, with its own faster check rate.
+
+**Audio**
+- **Alarm sound:** Cat's Paw, Mother or Nuclear Fallout Warning. **▶ Try it** plays it for 6 seconds with the flash.
+- **Message on the flash:** the words on the flashing screen.
+- **Sound output:** where the alarm, voice and clicks play. Pick one that doesn't go to sleep, like HDMI.
+- **Voice:** the robot voice or a natural one, for the training prompts and debug speech (see [Voices](#voices)). **▶ Try it** downloads the voice first if needed.
+- **Camera click:** a camera click every time the camera looks, so you always know when it's watching. There's no click while the alarm is ringing.
+- **Debug:** says each tracking change out loud ("Awake", "Head down, 1 of 3", "No face"). It works straight away without Save, and switches off when Wake Up Buddy restarts.
+
+**Monitoring**
+- **Head down and still:** how far below your normal head angle counts as "down", how many checks in a row ring the alarm, and how far apart those checks are. Training suggests the angle for you.
+- **Keep speakers awake:** plays near-silent noise so speakers that sleep on silence wake instantly for the alarm.
+- **Keep a photo of each doze:** saves one photo per alarm (the most-asleep frame) into the **photo folder**. Nothing else is ever saved.
+
+### The settings file
+
+Everything is stored in `~/.config/wake-up-buddy/config.toml`, including a few settings the window doesn't show. Only the values you change need to be in the file:
 
 ```toml
 camera_name = "C920"         # part of the webcam's name

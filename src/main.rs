@@ -43,7 +43,11 @@ enum Cmd {
         guided: bool,
     },
     /// Open the Wake Up Buddy window
-    Window,
+    Window {
+        /// Open only this section at the top: training or settings (for screenshots)
+        #[arg(long, hide = true)]
+        open: Option<String>,
+    },
     /// Learn what you look like awake and asleep (about a minute, spoken prompts)
     Train,
     /// Say something in a voice (default: the one in settings)
@@ -108,7 +112,7 @@ enum Cmd {
 fn main() -> anyhow::Result<()> {
     match Cli::parse().cmd.unwrap_or(Cmd::Run) {
         Cmd::Run => run(),
-        Cmd::Window => window::run_window(),
+        Cmd::Window { open } => window::run_window(open),
         Cmd::Train => train::run(&config::load_config(&config::config_path()).unwrap_or_default()),
         Cmd::Say { text, voice, device } => {
             let c = config::load_config(&config::config_path()).unwrap_or_default();
