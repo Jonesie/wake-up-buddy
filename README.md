@@ -29,6 +29,7 @@ Open it from the tray icon, or run `wake-up-buddy window`. Each section folds op
 - **Live tracking:** what the last check saw, updated every second: whether your face was found, your head angle against your normal, how far below normal it is, the head-down count so far, how much you moved, eye openness, whether you're typing, the result, and when the next check is. Handy for seeing why it did or didn't ring.
 - **Alarms by hour** over the last 30 days, with sleepy time shaded.
 - **Alarms:** each one with why it rang, how it was stopped, how long you took to wake, and the photo if photos are on.
+- **Training** (folded by default): click **Start training** and it talks you through two poses, about a minute in all. First 20 seconds sitting normally, then 20 seconds pretending to be asleep (head down, eyes shut, still) while it counts down out loud. The watcher pauses meanwhile. It then suggests a head-down angle, a stillness limit and (if your eyes can be read) an eyes-closed level from your own numbers; click **Apply** to use them. Your normal head angle is then remembered across restarts. Only numbers are kept, never pictures. You can also run `wake-up-buddy train`.
 - **Settings** (folded by default): alarm sound with a **Try it** button, sound output, message, check interval, work hours, sleepy time, the head-down rule, speaker keep-alive, photos and their folder. Saved settings take effect within a couple of seconds, with no restart.
 
 The version number is at the top right.

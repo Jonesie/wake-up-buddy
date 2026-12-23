@@ -1,4 +1,5 @@
 mod activity;
+mod train;
 mod alarm;
 mod audio;
 mod camera;
@@ -42,6 +43,8 @@ enum Cmd {
     },
     /// Open the Wake Up Buddy window
     Window,
+    /// Learn what you look like awake and asleep (about a minute, spoken prompts)
+    Train,
     /// Debug: print whether there's been keyboard/mouse input lately
     #[command(hide = true)]
     InputCheck {
@@ -90,6 +93,7 @@ fn main() -> anyhow::Result<()> {
     match Cli::parse().cmd.unwrap_or(Cmd::Run) {
         Cmd::Run => run(),
         Cmd::Window => window::run_window(),
+        Cmd::Train => train::run(&config::load_config(&config::config_path()).unwrap_or_default()),
         Cmd::InputCheck { seconds } => {
             let f = activity::start();
             for _ in 0..seconds {
@@ -313,6 +317,7 @@ fn run() -> anyhow::Result<()> {
         let status_file = sync::status_path();
         let live_file = sync::live_path();
         let mut config_watch = sync::ConfigWatcher::new(&cfg_path);
+        let mut pause_watch = sync::PauseWatcher::new();
         let mut last_written = (None, Instant::now());
         while !watcher_thread.is_finished() {
             tokio::time::sleep(Duration::from_secs(2)).await;
@@ -329,6 +334,11 @@ fn run() -> anyhow::Result<()> {
             }
             if let Some(c) = config_watch.changed() {
                 handle.update_config(c);
+            }
+            match pause_watch.changed(std::time::SystemTime::now()) {
+                Some(d) if d.is_zero() => handle.resume(),
+                Some(d) => handle.pause(d),
+                None => {}
             }
         }
         let _ = std::fs::remove_file(&status_file);

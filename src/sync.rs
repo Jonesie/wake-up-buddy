@@ -60,6 +60,48 @@ pub fn read_live(path: &Path, now: SystemTime) -> Option<(crate::detector::Live,
     Some((l, now.duration_since(modified).unwrap_or_default()))
 }
 
+fn pause_path() -> PathBuf {
+    crate::metrics::default_dir().join("pause-request")
+}
+
+/// Ask the running watcher to pause for `d` (zero = resume now).
+pub fn request_pause(d: Duration) {
+    let until = SystemTime::now() + d;
+    let secs = until.duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default().as_secs();
+    let p = pause_path();
+    if let Some(dir) = p.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    let _ = std::fs::write(p, secs.to_string());
+}
+
+/// Notices pause requests from other processes (training).
+pub struct PauseWatcher {
+    path: PathBuf,
+    seen: Option<SystemTime>,
+}
+
+impl PauseWatcher {
+    pub fn new() -> Self {
+        Self::at(pause_path())
+    }
+    fn at(path: PathBuf) -> Self {
+        let seen = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
+        Self { path, seen }
+    }
+    /// Once per new request: Some(how long to pause), zero meaning resume.
+    pub fn changed(&mut self, now: SystemTime) -> Option<Duration> {
+        let m = std::fs::metadata(&self.path).and_then(|m| m.modified()).ok()?;
+        if self.seen == Some(m) {
+            return None;
+        }
+        self.seen = Some(m);
+        let until: u64 = std::fs::read_to_string(&self.path).ok()?.trim().parse().ok()?;
+        let until = SystemTime::UNIX_EPOCH + Duration::from_secs(until);
+        Some(until.duration_since(now).unwrap_or_default())
+    }
+}
+
 /// Notices when config.toml is saved (e.g. from the window).
 pub struct ConfigWatcher {
     path: PathBuf,
@@ -95,6 +137,23 @@ mod tests {
     use crate::config::{save_config, Config};
     use crate::watcher::Status;
     use std::time::{Duration, SystemTime};
+
+    #[test]
+    fn pause_requests_seen_once_each() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("pause-request");
+        let mut w = PauseWatcher::at(p.clone());
+        let now = SystemTime::now();
+        assert_eq!(w.changed(now), None, "no request yet");
+        let in_2m = now.duration_since(SystemTime::UNIX_EPOCH).unwrap().as_secs() + 120;
+        std::fs::write(&p, in_2m.to_string()).unwrap();
+        let d = w.changed(now).unwrap();
+        assert!(d > Duration::from_secs(115) && d <= Duration::from_secs(120), "{d:?}");
+        assert_eq!(w.changed(now), None, "same request only once");
+        std::thread::sleep(Duration::from_millis(20));
+        std::fs::write(&p, "0").unwrap();
+        assert_eq!(w.changed(now), Some(Duration::ZERO), "past time means resume");
+    }
 
     #[test]
     fn live_round_trip() {

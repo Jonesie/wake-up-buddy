@@ -46,6 +46,8 @@ struct App {
     status: Option<Status>,
     live: Option<(Live, Duration)>,
     outputs: Vec<(String, String)>,
+    training: Option<crate::train::TrainResult>,
+    train_status: Option<String>,
     today: Summary,
     by_hour: [u32; 24],
     alarms: Vec<AlarmRow>,
@@ -69,6 +71,8 @@ impl App {
             status: None,
             live: None,
             outputs: crate::audio::list_outputs(),
+            training: crate::train::read_result(&crate::train::result_path()),
+            train_status: None,
             today: Summary { checks: 0, present_minutes: 0.0, suspicious: 0, alarms: 0 },
             by_hour: [0; 24],
             alarms: vec![],
@@ -81,6 +85,7 @@ impl App {
     fn refresh(&mut self) {
         let today = chrono::Local::now().date_naive();
         self.outputs = crate::audio::list_outputs();
+        self.training = crate::train::read_result(&crate::train::result_path());
         self.status = crate::sync::read_status(&crate::sync::status_path(), SystemTime::now());
         self.today = self.metrics.today_summary(today);
         self.by_hour = self.metrics.alarms_by_hour(today - chrono::Days::new(30));
@@ -131,6 +136,83 @@ impl App {
             }
             Err(e) => self.msg = Some((format!("Couldn't save: {e}"), true)),
         }
+    }
+
+    fn training_panel(&mut self, ui: &mut egui::Ui) {
+        egui::Frame::group(ui.style()).inner_margin(12.0).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.label("Show Wake Up Buddy what you look like awake and asleep. It talks you through it and takes about a minute: 20 seconds sitting normally, then 20 seconds pretending to be asleep (head down, eyes shut, still) while it counts down out loud. Only numbers are kept, never pictures.");
+            ui.add_space(6.0);
+            if let Some(st) = &self.train_status {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.label(RichText::new(st).strong());
+                });
+                return;
+            }
+            if ui.add(egui::Button::new(RichText::new("  Start training  ").strong().color(Color32::WHITE)).fill(BLUE).min_size(Vec2::new(140.0, 30.0))).clicked()
+                && let Ok(exe) = std::env::current_exe() {
+                    let _ = std::process::Command::new(exe).arg("train").spawn();
+                    self.train_status = Some("Starting…".into());
+                }
+            let Some(t) = self.training.clone() else { return };
+            ui.add_space(10.0);
+            ui.label(RichText::new(format!("Last training, {}", t.at)).strong());
+            let deg = |p: Option<f32>| p.map_or("—".into(), |p| format!("{p:.0}°"));
+            let ear = |e: Option<f32>| e.map_or("—".into(), |e| format!("{e:.2}"));
+            egui::Grid::new("train").num_columns(3).spacing([16.0, 4.0]).show(ui, |ui| {
+                for h in ["", "Awake", "Asleep"] {
+                    ui.label(RichText::new(h).weak());
+                }
+                ui.end_row();
+                ui.label("Head angle");
+                ui.label(deg(t.awake.pitch));
+                ui.label(deg(t.asleep.pitch));
+                ui.end_row();
+                ui.label("Eye openness");
+                ui.label(ear(t.awake.ear));
+                ui.label(ear(t.asleep.ear));
+                ui.end_row();
+                ui.label("Face seen");
+                ui.label(format!("{} of {} frames", t.awake.faces, t.awake.frames));
+                ui.label(format!("{} of {} frames", t.asleep.faces, t.asleep.frames));
+                ui.end_row();
+            });
+            ui.add_space(6.0);
+            match &t.suggestion {
+                Err(e) => {
+                    ui.label(RichText::new(e).color(ACCENT));
+                }
+                Ok(sg) => {
+                    ui.label(format!(
+                        "Suggested: head down means {:.0}° below normal (now {:.0}°), still means under {:.0}% movement (now {:.0}%){}.",
+                        sg.slump_head_deg,
+                        self.saved.slump_head_deg,
+                        sg.slump_move_max * 100.0,
+                        self.saved.slump_move_max * 100.0,
+                        sg.ear_closed_ratio.map_or(String::new(), |r| format!(", eyes closed under {:.0}% of normal (now {:.0}%)", r * 100.0, self.saved.ear_closed_ratio * 100.0)),
+                    ));
+                    for n in &sg.notes {
+                        ui.label(RichText::new(n).weak());
+                    }
+                    let applied = self.saved.trained_pitch == Some(sg.normal_pitch) && self.saved.slump_head_deg == sg.slump_head_deg;
+                    ui.add_space(4.0);
+                    if applied {
+                        ui.label(RichText::new("✔ In use. Your normal head angle is remembered across restarts.").color(Color32::from_rgb(0x2E, 0xA0, 0x43)));
+                    } else if ui.add(egui::Button::new(RichText::new("  Apply  ").strong().color(Color32::WHITE)).fill(BLUE).min_size(Vec2::new(96.0, 30.0))).clicked() {
+                        let c = sg.apply(&self.saved);
+                        match crate::config::save_config(&c, &self.cfg_path) {
+                            Ok(()) => {
+                                self.draft = Config { trained_pitch: c.trained_pitch, trained_ear: c.trained_ear, slump_head_deg: c.slump_head_deg, ear_closed_ratio: c.ear_closed_ratio, slump_move_max: c.slump_move_max, ..self.draft.clone() };
+                                self.saved = c;
+                                self.msg = Some(("Training applied. Wake Up Buddy will use it within a few seconds.".into(), false));
+                            }
+                            Err(e) => self.msg = Some((format!("Couldn't save: {e}"), true)),
+                        }
+                    }
+                }
+            }
+        });
     }
 
     fn photo(&mut self, ctx: &egui::Context, name: &str) -> Option<egui::TextureHandle> {
@@ -346,6 +428,13 @@ impl eframe::App for App {
             self.refresh();
         }
         self.live = crate::sync::read_live(&crate::sync::live_path(), SystemTime::now());
+        let st = crate::train::status_path();
+        let fresh = std::fs::metadata(&st).and_then(|m| m.modified()).is_ok_and(|m| m.elapsed().unwrap_or_default() < Duration::from_secs(15));
+        let was_training = self.train_status.is_some();
+        self.train_status = if fresh { std::fs::read_to_string(&st).ok() } else { None };
+        if was_training && self.train_status.is_none() {
+            self.training = crate::train::read_result(&crate::train::result_path());
+        }
         ui.ctx().request_repaint_after(Duration::from_secs(1));
         title_bar(ui);
         let ctx = ui.ctx().clone();
@@ -413,6 +502,11 @@ impl eframe::App for App {
                     }
                 });
                 ui.add_space(18.0);
+
+                egui::CollapsingHeader::new(RichText::new("Training").strong()).default_open(false).show(ui, |ui| {
+                    self.training_panel(ui);
+                });
+                ui.add_space(14.0);
 
                 egui::CollapsingHeader::new(RichText::new("Settings").strong()).default_open(false).show(ui, |ui| {
                     egui::Frame::group(ui.style()).inner_margin(12.0).show(ui, |ui| {

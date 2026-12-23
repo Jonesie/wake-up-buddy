@@ -31,6 +31,8 @@ pub enum Action {
 pub struct Baseline {
     window_s: f64,
     samples: VecDeque<(f64, f32, f32)>,
+    /// Trained normal (pitch, EAR), used while nothing has been learned live.
+    trained: (Option<f32>, Option<f32>),
 }
 
 fn median(mut v: Vec<f32>) -> Option<f32> {
@@ -44,7 +46,7 @@ fn median(mut v: Vec<f32>) -> Option<f32> {
 
 impl Baseline {
     pub fn new(window_s: f32) -> Self {
-        Self { window_s: window_s as f64, samples: VecDeque::new() }
+        Self { window_s: window_s as f64, samples: VecDeque::new(), trained: (None, None) }
     }
 
     pub fn add(&mut self, now: f64, pitch_deg: f32, ear: f32) {
@@ -55,11 +57,11 @@ impl Baseline {
     }
 
     pub fn pitch(&self) -> Option<f32> {
-        median(self.samples.iter().map(|s| s.1).collect())
+        median(self.samples.iter().map(|s| s.1).collect()).or(self.trained.0)
     }
 
     pub fn ear(&self) -> Option<f32> {
-        median(self.samples.iter().map(|s| s.2).collect())
+        median(self.samples.iter().map(|s| s.2).collect()).or(self.trained.1)
     }
 }
 
@@ -173,7 +175,8 @@ pub struct Detector {
 
 impl Detector {
     pub fn new(cfg: Config) -> Self {
-        let baseline = Baseline::new(cfg.baseline_window_s);
+        let mut baseline = Baseline::new(cfg.baseline_window_s);
+        baseline.trained = (cfg.trained_pitch, cfg.trained_ear);
         Self { cfg, baseline, consecutive: 0, last: Verdict::Away, last_trigger: None, cooldown_until: f64::MIN, slump: None, input_recent: false, prev_nose: None, live: Live::default() }
     }
 
@@ -185,6 +188,7 @@ impl Detector {
 
     pub fn set_config(&mut self, cfg: Config) {
         self.baseline.window_s = cfg.baseline_window_s as f64;
+        self.baseline.trained = (cfg.trained_pitch, cfg.trained_ear);
         self.cfg = cfg;
     }
 
@@ -440,6 +444,14 @@ mod tests {
         let l = d.live();
         assert!((l.move_since_last.unwrap() - 0.05).abs() < 1e-3, "{:?}", l.move_since_last);
         assert_eq!(l.slump_count, 2);
+    }
+
+    #[test]
+    fn trained_normal_works_straight_after_a_restart() {
+        let mut d = Detector::new(Config { trained_pitch: Some(-5.0), trained_ear: Some(0.266), ..cfg() });
+        assert_eq!(d.on_burst(0.0, &slumped(0.185, 0.5)).0, Verdict::Doubtful, "no live learning needed");
+        let mut fresh = Detector::new(cfg());
+        assert_eq!(fresh.on_burst(0.0, &slumped(0.185, 0.5)).0, Verdict::Awake, "untrained: no normal yet");
     }
 
     #[test]

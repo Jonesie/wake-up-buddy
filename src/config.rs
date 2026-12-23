@@ -92,6 +92,10 @@ pub struct Config {
     pub alarm_sound: AlarmSound,
     /// Sound output (PipeWire sink name); empty means the system default.
     pub audio_device: String,
+    /// Normal head pitch and eye openness from training: used until enough
+    /// is learned live, so a restart doesn't start from nothing.
+    pub trained_pitch: Option<f32>,
+    pub trained_ear: Option<f32>,
     /// Shown on the flash screen.
     pub alarm_message: String,
 }
@@ -128,6 +132,12 @@ pub fn validate(c: &Config) -> Result<(), String> {
     }
     if !(2..=10).contains(&c.slump_checks) {
         return Err("Head-down checks: pick between 2 and 10.".into());
+    }
+    if !(0.3..=0.95).contains(&c.ear_closed_ratio) {
+        return Err("Eyes closed below: pick between 30% and 95% of normal.".into());
+    }
+    if !(0.05..=0.5).contains(&c.slump_move_max) {
+        return Err("Stillness limit: pick between 5% and 50%.".into());
     }
     if !(5.0..=600.0).contains(&c.interval_s) {
         return Err("Check every: pick between 5 and 600 seconds.".into());
@@ -185,6 +195,8 @@ impl Default for Config {
             snapshot_dir: home().join("Pictures/wake-up-buddy"),
             alarm_sound: AlarmSound::Nuclear,
             audio_device: String::new(),
+            trained_pitch: None,
+            trained_ear: None,
             alarm_message: "WAKE UP!".into(),
         }
     }
@@ -291,6 +303,17 @@ mod tests {
         assert_eq!((t.alarm_sound, t.alarm_message.as_str()), (AlarmSound::CatPaw, "Oi!"));
         assert_eq!(AlarmSound::parse("mother"), Some(AlarmSound::Mother));
         assert_eq!(AlarmSound::parse("x"), None);
+    }
+
+    #[test]
+    fn trained_normal_saves_and_loads() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("config.toml");
+        save_config(&Config::default(), &p).unwrap();
+        assert_eq!(load_config(&p).unwrap().trained_pitch, None, "unset stays unset");
+        save_config(&Config { trained_pitch: Some(-10.5), trained_ear: Some(0.27), ..Config::default() }, &p).unwrap();
+        let c = load_config(&p).unwrap();
+        assert_eq!((c.trained_pitch, c.trained_ear), (Some(-10.5), Some(0.27)));
     }
 
     #[test]
