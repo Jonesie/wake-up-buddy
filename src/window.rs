@@ -14,6 +14,8 @@ use std::time::{Duration, Instant, SystemTime};
 const ACCENT: Color32 = Color32::from_rgb(0xE0, 0x10, 0x10);
 const REFRESH: Duration = Duration::from_secs(5);
 const COFFEE_URL: &str = "https://www.buymeacoffee.com/jonesie";
+/// Width of the label column in the settings, so the sub-sections line up.
+const LABEL_W: f32 = 150.0;
 const BLUE: Color32 = Color32::from_rgb(0x25, 0x63, 0xEB);
 
 pub fn run_window() -> anyhow::Result<()> {
@@ -530,52 +532,7 @@ impl eframe::App for App {
                 egui::CollapsingHeader::new(RichText::new("Settings").strong()).default_open(first_run).show(ui, |ui| {
                     egui::Frame::group(ui.style()).inner_margin(12.0).show(ui, |ui| {
                         ui.set_width(ui.available_width());
-                        egui::Grid::new("settings").num_columns(2).spacing([16.0, 10.0]).show(ui, |ui| {
-                            ui.label("Alarm sound");
-                            ui.horizontal(|ui| {
-                                egui::ComboBox::from_id_salt("sound").selected_text(self.draft.alarm_sound.label()).show_ui(ui, |ui| {
-                                    for k in AlarmSound::ALL {
-                                        ui.selectable_value(&mut self.draft.alarm_sound, k, k.label());
-                                    }
-                                });
-                                if ui.button("▶ Try it").on_hover_text("Plays it for 6 seconds with the flash").clicked()
-                                    && let Ok(exe) = std::env::current_exe() {
-                                        let _ = std::process::Command::new(exe)
-                                            .args(["test-alarm", "--seconds", "6", "--sound", self.draft.alarm_sound.as_str(), "--message", self.draft.alarm_message.trim(), "--device", self.draft.audio_device.as_str()])
-                                            .spawn();
-                                    }
-                            });
-                            ui.end_row();
-
-                            ui.label("Sound output");
-                        ui.horizontal(|ui| {
-                            let current = if self.draft.audio_device.is_empty() {
-                                "System default".to_string()
-                            } else {
-                                self.outputs
-                                    .iter()
-                                    .find(|o| o.0 == self.draft.audio_device)
-                                    .map_or(format!("{} (not connected)", self.draft.audio_device), |o| o.1.clone())
-                            };
-                            egui::ComboBox::from_id_salt("output").width(380.0).selected_text(current).show_ui(ui, |ui| {
-                                ui.selectable_value(&mut self.draft.audio_device, String::new(), "System default");
-                                for (name, desc) in &self.outputs {
-                                    ui.selectable_value(&mut self.draft.audio_device, name.clone(), desc);
-                                }
-                            });
-                        })
-                        .response
-                        .on_hover_text("Where the alarm and the speaker keep-alive play. Pick one that doesn't go to sleep, like HDMI.");
-                        ui.end_row();
-
-                        ui.label("Voice");
-                        self.voice_row(ui);
-                        ui.end_row();
-
-                        ui.label("Message on the flash");
-                            ui.add(egui::TextEdit::singleline(&mut self.draft.alarm_message).char_limit(40).desired_width(260.0));
-                            ui.end_row();
-
+                        egui::Grid::new("settings_times").num_columns(2).min_col_width(LABEL_W).spacing([16.0, 10.0]).show(ui, |ui| {
                             ui.label("Check every");
                             ui.add(egui::DragValue::new(&mut self.draft.interval_s).range(5.0..=600.0).speed(1.0).suffix(" s"));
                             ui.end_row();
@@ -606,7 +563,76 @@ impl eframe::App for App {
                                 });
                             });
                             ui.end_row();
+                        });
+                        ui.add_space(12.0);
+                        ui.label(RichText::new("Audio").strong());
+                        ui.separator();
+                        ui.add_space(4.0);
+                        egui::Grid::new("settings_audio").num_columns(2).min_col_width(LABEL_W).spacing([16.0, 10.0]).show(ui, |ui| {
+                            ui.label("Alarm sound");
+                            ui.horizontal(|ui| {
+                                egui::ComboBox::from_id_salt("sound").selected_text(self.draft.alarm_sound.label()).show_ui(ui, |ui| {
+                                    for k in AlarmSound::ALL {
+                                        ui.selectable_value(&mut self.draft.alarm_sound, k, k.label());
+                                    }
+                                });
+                                if ui.button("▶ Try it").on_hover_text("Plays it for 6 seconds with the flash").clicked()
+                                    && let Ok(exe) = std::env::current_exe() {
+                                        let _ = std::process::Command::new(exe)
+                                            .args(["test-alarm", "--seconds", "6", "--sound", self.draft.alarm_sound.as_str(), "--message", self.draft.alarm_message.trim(), "--device", self.draft.audio_device.as_str()])
+                                            .spawn();
+                                    }
+                            });
+                            ui.end_row();
 
+                        ui.label("Message on the flash");
+                            ui.add(egui::TextEdit::singleline(&mut self.draft.alarm_message).char_limit(40).desired_width(260.0));
+                            ui.end_row();
+
+                            ui.label("Sound output");
+                        ui.horizontal(|ui| {
+                            let current = if self.draft.audio_device.is_empty() {
+                                "System default".to_string()
+                            } else {
+                                self.outputs
+                                    .iter()
+                                    .find(|o| o.0 == self.draft.audio_device)
+                                    .map_or(format!("{} (not connected)", self.draft.audio_device), |o| o.1.clone())
+                            };
+                            egui::ComboBox::from_id_salt("output").width(380.0).selected_text(current).show_ui(ui, |ui| {
+                                ui.selectable_value(&mut self.draft.audio_device, String::new(), "System default");
+                                for (name, desc) in &self.outputs {
+                                    ui.selectable_value(&mut self.draft.audio_device, name.clone(), desc);
+                                }
+                            });
+                        })
+                        .response
+                        .on_hover_text("Where the alarm and the speaker keep-alive play. Pick one that doesn't go to sleep, like HDMI.");
+                        ui.end_row();
+
+                        ui.label("Voice");
+                        self.voice_row(ui);
+                        ui.end_row();
+
+                            ui.label("Camera click");
+                            ui.checkbox(&mut self.draft.shutter_enabled, "Click each time the camera looks")
+                                .on_hover_text("A camera click at every check, so you know when it's looking. Nothing is kept unless photos are on and the alarm rings.");
+                            ui.end_row();
+
+                            ui.label("Debug");
+                            if ui.checkbox(&mut self.debug_speech, "Say tracking changes out loud")
+                                .on_hover_text("Speaks after each check when something changes: \"Awake\", \"Head down, 1 of 3\", \"No face\"…\nTakes effect now, without Save, and switches off when Wake Up Buddy restarts.")
+                                .changed()
+                            {
+                                crate::sync::set_debug_speech(&crate::sync::debug_speech_path(), self.debug_speech);
+                            }
+                            ui.end_row();
+                        });
+                        ui.add_space(12.0);
+                        ui.label(RichText::new("Monitoring").strong());
+                        ui.separator();
+                        ui.add_space(4.0);
+                        egui::Grid::new("settings_monitoring").num_columns(2).min_col_width(LABEL_W).spacing([16.0, 10.0]).show(ui, |ui| {
                             ui.label("Head down and still");
                             ui.horizontal(|ui| {
                                 ui.add(egui::DragValue::new(&mut self.draft.slump_head_deg).range(3.0..=40.0).speed(0.5).suffix("°"));
@@ -623,11 +649,7 @@ impl eframe::App for App {
                             ui.end_row();
 
                             ui.label("");
-                            ui.horizontal(|ui| {
-                                ui.checkbox(&mut self.draft.snapshots_enabled, "Keep a photo of each doze");
-                                ui.checkbox(&mut self.draft.shutter_enabled, "Click each time the camera looks")
-                                    .on_hover_text("A camera click at every check, so you know when it's looking. Nothing is kept unless photos are on and the alarm rings.");
-                            });
+                            ui.checkbox(&mut self.draft.snapshots_enabled, "Keep a photo of each doze");
                             ui.end_row();
 
                             ui.label("Photo folder");
@@ -638,15 +660,6 @@ impl eframe::App for App {
                                         self.folder_text = dir.display().to_string();
                                     }
                             });
-                            ui.end_row();
-
-                            ui.label("Debug");
-                            if ui.checkbox(&mut self.debug_speech, "Say tracking changes out loud")
-                                .on_hover_text("Speaks after each check when something changes: \"Awake\", \"Head down, 1 of 3\", \"No face\"…\nTakes effect now, without Save, and switches off when Wake Up Buddy restarts.")
-                                .changed()
-                            {
-                                crate::sync::set_debug_speech(&crate::sync::debug_speech_path(), self.debug_speech);
-                            }
                             ui.end_row();
                         });
                         ui.add_space(8.0);
