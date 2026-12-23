@@ -144,6 +144,18 @@ pub struct Watcher {
     d: Deps,
     handle: Handle,
     pause_until: Option<f64>,
+    /// Last tracking state said out loud (debug speech).
+    last_said: Option<String>,
+}
+
+/// How a check is said out loud when debug speech is on.
+pub fn tracking_words(v: Verdict, slump_count: u32, slump_checks: u32) -> String {
+    match v {
+        Verdict::Away => "No face".into(),
+        Verdict::Awake => "Awake".into(),
+        Verdict::Suspicious => "Eyes closing".into(),
+        Verdict::Doubtful => format!("Head down, {} of {slump_checks}", slump_count.max(1)),
+    }
 }
 
 fn median(mut v: Vec<f32>) -> Option<f32> {
@@ -165,7 +177,7 @@ impl Watcher {
             c.cfg = Some(cfg.clone());
             c.status = Some(Status::Away);
         }
-        Self { detector: Detector::new(cfg.clone()), cfg, d, handle, pause_until: None }
+        Self { detector: Detector::new(cfg.clone()), cfg, d, handle, pause_until: None, last_said: None }
     }
 
     #[cfg(test)]
@@ -264,6 +276,15 @@ impl Watcher {
         let mut live = self.detector.live().clone();
         live.next_check_s = next;
         live.checked_at = (self.d.wall)().format("%H:%M:%S").to_string();
+        if self.cfg.speak_tracking {
+            let words = tracking_words(verdict, live.slump_count, self.cfg.slump_checks);
+            if self.last_said.as_deref() != Some(words.as_str()) {
+                self.d.sound.announce(&self.cfg.voice, &words);
+                self.last_said = Some(words);
+            }
+        } else {
+            self.last_said = None;
+        }
         self.handle.lock().live = Some(live);
         if let Action::Alarm(trigger) = action {
             self.ring(trigger, &frames, &readings);
@@ -288,7 +309,10 @@ impl Watcher {
         if self.cfg.snapshots_enabled
             && let Some(f) = Self::pick_photo(frames, readings) {
                 match crate::snapshot::save_snapshot(f, &self.cfg.snapshot_dir, ts) {
-                    Ok(p) => photo = p.file_name().map(|n| n.to_string_lossy().to_string()),
+                    Ok(p) => {
+                        self.d.sound.shutter();
+                        photo = p.file_name().map(|n| n.to_string_lossy().to_string());
+                    }
                     Err(e) => self.d.metrics.record_event(ts, "snapshot_error", &e.to_string()),
                 }
             }
@@ -355,6 +379,8 @@ mod tests {
         keepalive: bool,
         device: Option<String>,
         alarms: u32,
+        shutters: u32,
+        said: Vec<String>,
     }
     type S = Rc<RefCell<Seen>>;
 
@@ -393,6 +419,12 @@ mod tests {
         fn stop_alarm(&mut self) {}
         fn set_device(&mut self, d: &str) {
             self.0.borrow_mut().device = Some(d.to_string());
+        }
+        fn shutter(&mut self) {
+            self.0.borrow_mut().shutters += 1;
+        }
+        fn announce(&mut self, _voice: &str, text: &str) {
+            self.0.borrow_mut().said.push(text.to_string());
         }
     }
     struct FakeInhibit(Arc<Mutex<bool>>);
@@ -496,6 +528,7 @@ mod tests {
         }
         assert_eq!(r.seen.borrow().alarms, 1);
         assert!(!pics.path().join("p").exists());
+        assert_eq!(r.seen.borrow().shutters, 0, "no photo, no click");
     }
 
     #[test]
@@ -508,6 +541,7 @@ mod tests {
         }
         let files: Vec<_> = std::fs::read_dir(pics.path()).unwrap().flatten().collect();
         assert_eq!(files.len(), 1);
+        assert_eq!(r.seen.borrow().shutters, 1, "one click for the one photo");
         let img = image::open(files[0].path()).unwrap().to_rgb8();
         let red = img.get_pixel(5, 5).0[0] as i32;
         assert!((red - 120).abs() < 12, "saved the most-closed frame (tag 120), got red {red}");
@@ -576,6 +610,32 @@ mod tests {
         r.w.step();
         assert_eq!(r.w.handle().status(), Status::Watching);
         assert!(read(&r.metrics_dir, "events.csv").contains("resumed"));
+    }
+
+    #[test]
+    fn debug_speech_says_each_tracking_change_once() {
+        let cfg = Config { speak_tracking: true, ..Config::default() };
+        let mut r = rig(cfg, vec![Ok(vec![10; 5]), Ok(vec![10; 5]), Ok(vec![0; 5]), Ok(vec![0; 5]), Ok(vec![10; 5])]);
+        for _ in 0..5 {
+            r.w.step();
+        }
+        assert_eq!(r.seen.borrow().said, ["Awake", "No face", "Awake"]);
+    }
+
+    #[test]
+    fn debug_speech_off_says_nothing() {
+        let mut r = rig(Config::default(), vec![Ok(vec![10; 5]), Ok(vec![0; 5])]);
+        r.w.step();
+        r.w.step();
+        assert!(r.seen.borrow().said.is_empty());
+    }
+
+    #[test]
+    fn tracking_words_count_head_down_checks() {
+        assert_eq!(tracking_words(Verdict::Doubtful, 2, 3), "Head down, 2 of 3");
+        assert_eq!(tracking_words(Verdict::Doubtful, 0, 3), "Head down, 1 of 3");
+        assert_eq!(tracking_words(Verdict::Suspicious, 0, 3), "Eyes closing");
+        assert_eq!(tracking_words(Verdict::Away, 0, 3), "No face");
     }
 
     #[test]

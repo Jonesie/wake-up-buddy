@@ -146,15 +146,10 @@ pub fn read_result(path: &Path) -> Option<TrainResult> {
     serde_json::from_slice(&std::fs::read(path).ok()?).ok()
 }
 
-/// Speak and wait until it's said.
-fn say(t: &str) {
-    let _ = std::process::Command::new("spd-say").args(["-w", "-r", "-10", t]).status();
-}
-
-/// Speak a short word quickly (for the countdown).
-fn say_async(t: &str) {
-    let _ = std::process::Command::new("spd-say").args(["-w", t]).status();
-}
+const COUNTDOWN: [(u64, &str); 7] = [(5, "15"), (10, "10"), (15, "5"), (16, "4"), (17, "3"), (18, "2"), (19, "1")];
+const INTRO: &str = "Wake Up Buddy training. First, sit normally and look at your screen, as you do in a meeting.";
+const ASLEEP: &str = "Thanks. Now pretend you've fallen asleep. Let your head drop, close your eyes and keep still. I'll count down.";
+const DONE: &str = "Done. You can open your eyes.";
 
 fn status(t: &str) {
     let _ = std::fs::write(status_path(), t);
@@ -180,6 +175,7 @@ pub fn run(cfg: &Config) -> anyhow::Result<()> {
     crate::sync::request_pause(Duration::ZERO);
     let _ = std::fs::remove_file(status_path());
     let r = result?;
+    let say = |t: &str| crate::speech::say(&cfg.voice, &cfg.audio_device, t);
     match &r.suggestion {
         Ok(_) => say("Training finished. Open Wake Up Buddy to see the results and apply them."),
         Err(e) => say(&format!("Training didn't work. {e}")),
@@ -191,25 +187,32 @@ fn session(cfg: &Config) -> anyhow::Result<TrainResult> {
     let dev = crate::camera::find_camera(&cfg.camera_name)?;
     let mut analyser = crate::face::OnnxAnalyser::new()?;
     status("Getting ready…");
-    say("Wake Up Buddy training. First, sit normally and look at your screen, as you do in a meeting.");
+    let (voice, device) = (cfg.voice.clone(), cfg.audio_device.clone());
+    let say = |t: &str| crate::speech::say(&voice, &device, t);
+    // Natural voices take a moment per phrase: make them all now, so the
+    // countdown is on time.
+    let words: Vec<&str> = [INTRO, ASLEEP, DONE].into_iter().chain(COUNTDOWN.iter().map(|c| c.1)).collect();
+    crate::speech::prepare(&voice, &words);
+    say(INTRO);
     std::thread::sleep(Duration::from_secs(2));
     status("Awake: sit normally and look at your screen");
     let awake = measure(&dev, &mut analyser, POSE_S, |left| status(&format!("Awake: sit normally and look at your screen ({left} s)")))?;
-    say("Thanks. Now pretend you've fallen asleep. Let your head drop, close your eyes and keep still. I'll count down.");
+    say(ASLEEP);
     std::thread::sleep(Duration::from_secs(3));
     // Count down out loud on a real clock: your eyes are shut.
     let t0 = Instant::now();
+    let (v2, d2) = (voice.clone(), device.clone());
     let countdown = std::thread::spawn(move || {
-        for (at, word) in [(5, "15"), (10, "10"), (15, "5"), (16, "4"), (17, "3"), (18, "2"), (19, "1")] {
+        for (at, word) in COUNTDOWN {
             if let Some(wait) = Duration::from_secs(at).checked_sub(t0.elapsed()) {
                 std::thread::sleep(wait);
             }
-            say_async(word);
+            crate::speech::say(&v2, &d2, word);
         }
     });
     let asleep = measure(&dev, &mut analyser, POSE_S, |left| status(&format!("Asleep: head down, eyes shut, keep still ({left} s)")))?;
     let _ = countdown.join();
-    say("Done. You can open your eyes.");
+    say(DONE);
     let (awake, asleep) = (summarize(&awake), summarize(&asleep));
     let r = TrainResult {
         at: chrono::Local::now().format("%Y-%m-%d %H:%M").to_string(),

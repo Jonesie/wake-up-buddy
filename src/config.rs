@@ -92,6 +92,10 @@ pub struct Config {
     pub alarm_sound: AlarmSound,
     /// Sound output (PipeWire sink name); empty means the system default.
     pub audio_device: String,
+    /// Voice for spoken prompts: a Piper voice id, or "" for the robot voice.
+    pub voice: String,
+    /// Debug: say out loud whenever tracking changes (awake, head down…).
+    pub speak_tracking: bool,
     /// Normal head pitch and eye openness from training: used until enough
     /// is learned live, so a restart doesn't start from nothing.
     pub trained_pitch: Option<f32>,
@@ -195,6 +199,8 @@ impl Default for Config {
             snapshot_dir: home().join("Pictures/wake-up-buddy"),
             alarm_sound: AlarmSound::Nuclear,
             audio_device: String::new(),
+            voice: String::new(),
+            speak_tracking: false,
             trained_pitch: None,
             trained_ear: None,
             alarm_message: "WAKE UP!".into(),

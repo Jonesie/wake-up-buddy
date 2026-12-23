@@ -23,16 +23,20 @@ Everything stays on your machine. No frame is ever sent anywhere. The only image
 
 ## The window
 
-Open it from the tray icon, or run `wake-up-buddy window`. Each section folds open and shut:
+Open it from the tray icon, or run `wake-up-buddy window`. Each section folds open and shut. Training and Settings come first, and start open until you've applied a training:
 
+- **Training:** click **Start training** and it talks you through two poses, about a minute in all. First 20 seconds sitting normally, then 20 seconds pretending to be asleep (head down, eyes shut, still) while it counts down out loud. The watcher pauses meanwhile. It then suggests a head-down angle, a stillness limit and (if your eyes can be read) an eyes-closed level from your own numbers; click **Apply** to use them. Your normal head angle is then remembered across restarts. Only numbers are kept, never pictures. You can also run `wake-up-buddy train`.
+- **Settings:** alarm sound with a **Try it** button, sound output, voice, message, check interval, work hours, sleepy time, the head-down rule, speaker keep-alive, photos and their folder, and a debug option that says each tracking change out loud ("Awake", "Head down, 1 of 3", "No face"). Saved settings take effect within a couple of seconds, with no restart.
 - **Today:** checks, time at your desk, near misses and alarms.
 - **Live tracking:** what the last check saw, updated every second: whether your face was found, your head angle against your normal, how far below normal it is, the head-down count so far, how much you moved, eye openness, whether you're typing, the result, and when the next check is. Handy for seeing why it did or didn't ring.
 - **Alarms by hour** over the last 30 days, with sleepy time shaded.
-- **Alarms:** each one with why it rang, how it was stopped, how long you took to wake, and the photo if photos are on.
-- **Training** (folded by default): click **Start training** and it talks you through two poses, about a minute in all. First 20 seconds sitting normally, then 20 seconds pretending to be asleep (head down, eyes shut, still) while it counts down out loud. The watcher pauses meanwhile. It then suggests a head-down angle, a stillness limit and (if your eyes can be read) an eyes-closed level from your own numbers; click **Apply** to use them. Your normal head angle is then remembered across restarts. Only numbers are kept, never pictures. You can also run `wake-up-buddy train`.
-- **Settings** (folded by default): alarm sound with a **Try it** button, sound output, message, check interval, work hours, sleepy time, the head-down rule, speaker keep-alive, photos and their folder. Saved settings take effect within a couple of seconds, with no restart.
+- **Alarms:** each one with why it rang, how it was stopped, how long you took to wake, and the photo if photos are on. You hear a camera click whenever a photo is kept.
 
 The version number is at the top right.
+
+### Voices
+
+Spoken prompts use the built-in robot voice (speech-dispatcher) unless you pick a natural one under **Settings → Voice**. The natural voices come from [Piper](https://github.com/rhasspy/piper) (install it with `pipx install piper-tts`). Each voice is downloaded once, about 60 MB, into `~/.local/share/wake-up-buddy/voices/`. Spoken phrases are cached in `~/.cache/wake-up-buddy/speech/`, so the training countdown plays on time.
 
 ## Requirements
 
@@ -98,6 +102,8 @@ alarm_max_s = 60
 alarm_sound = "cat_paw"      # cat_paw, mother or nuclear
 alarm_message = "WAKE UP!"
 audio_device = ""            # sound output name from `pactl list short sinks`; "" = system default
+voice = ""                   # Piper voice id such as "en_GB-alba-medium"; "" = robot voice
+speak_tracking = false       # debug: say each tracking change out loud
 ```
 
 Metrics are plain CSV files in `~/.local/state/wake-up-buddy/`.

@@ -11,6 +11,7 @@ mod inhibit;
 mod metrics;
 mod overlay;
 mod snapshot;
+mod speech;
 mod sync;
 mod tray;
 mod watcher;
@@ -45,6 +46,18 @@ enum Cmd {
     Window,
     /// Learn what you look like awake and asleep (about a minute, spoken prompts)
     Train,
+    /// Say something in a voice (default: the one in settings)
+    Say {
+        text: String,
+        /// Piper voice id, or "" for the robot voice
+        #[arg(long)]
+        voice: Option<String>,
+        /// Sound output name ("" = system default)
+        #[arg(long)]
+        device: Option<String>,
+    },
+    /// Download a natural voice (about 60 MB)
+    DownloadVoice { voice: String },
     /// Debug: print whether there's been keyboard/mouse input lately
     #[command(hide = true)]
     InputCheck {
@@ -94,6 +107,12 @@ fn main() -> anyhow::Result<()> {
         Cmd::Run => run(),
         Cmd::Window => window::run_window(),
         Cmd::Train => train::run(&config::load_config(&config::config_path()).unwrap_or_default()),
+        Cmd::Say { text, voice, device } => {
+            let c = config::load_config(&config::config_path()).unwrap_or_default();
+            speech::say(&voice.unwrap_or(c.voice), &device.unwrap_or(c.audio_device), &text);
+            Ok(())
+        }
+        Cmd::DownloadVoice { voice } => speech::download(&voice),
         Cmd::InputCheck { seconds } => {
             let f = activity::start();
             for _ in 0..seconds {

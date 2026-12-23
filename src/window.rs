@@ -54,6 +54,9 @@ struct App {
     photos: HashMap<String, Option<egui::TextureHandle>>,
     last_refresh: Option<Instant>,
     msg: Option<(String, bool)>,
+    /// A voice being downloaded in the background.
+    downloading: Option<(String, std::process::Child)>,
+    has_piper: bool,
 }
 
 impl App {
@@ -79,6 +82,8 @@ impl App {
             photos: HashMap::new(),
             last_refresh: None,
             msg: None,
+            downloading: None,
+            has_piper: crate::speech::piper().is_some(),
         })
     }
 
@@ -136,6 +141,60 @@ impl App {
             }
             Err(e) => self.msg = Some((format!("Couldn't save: {e}"), true)),
         }
+    }
+
+    /// Voice picker: natural voices download on first use (about 60 MB).
+    fn voice_row(&mut self, ui: &mut egui::Ui) {
+        if let Some((id, child)) = &mut self.downloading
+            && let Ok(Some(st)) = child.try_wait() {
+                self.msg = Some(if st.success() {
+                    (format!("{} downloaded.", crate::speech::label(id)), false)
+                } else {
+                    (format!("Couldn't download {}. Check the internet connection.", crate::speech::label(id)), true)
+                });
+                self.downloading = None;
+            }
+        ui.horizontal(|ui| {
+            let mark = |id: &str| if id.is_empty() || crate::speech::is_downloaded(id) { "" } else { "  ⬇" };
+            let current = format!("{}{}", crate::speech::label(&self.draft.voice), mark(&self.draft.voice));
+            egui::ComboBox::from_id_salt("voice").width(260.0).selected_text(current).show_ui(ui, |ui| {
+                ui.selectable_value(&mut self.draft.voice, String::new(), crate::speech::ROBOT_LABEL);
+                if self.has_piper {
+                    for v in crate::speech::VOICES {
+                        ui.selectable_value(&mut self.draft.voice, v.id.to_string(), format!("{}{}", v.label, mark(v.id)));
+                    }
+                }
+            });
+            let id = self.draft.voice.clone();
+            let exe = std::env::current_exe().ok();
+            match &self.downloading {
+                Some((d, _)) => {
+                    ui.spinner();
+                    ui.label(format!("Downloading {}…", crate::speech::label(d)));
+                }
+                None if !id.is_empty() && !crate::speech::is_downloaded(&id) => {
+                    if ui.button("⬇ Download (60 MB)").clicked()
+                        && let Some(exe) = exe
+                        && let Ok(c) = std::process::Command::new(exe).args(["download-voice", &id]).spawn() {
+                            self.downloading = Some((id, c));
+                        }
+                }
+                None => {
+                    if ui.button("▶ Try it").clicked()
+                        && let Some(exe) = exe {
+                            let _ = std::process::Command::new(exe)
+                                .args(["say", "--voice", &id, "--device", &self.draft.audio_device, "Wake up, sleepy head. Head down, 1 of 3."])
+                                .spawn();
+                        }
+                }
+            }
+        })
+        .response
+        .on_hover_text(if self.has_piper {
+            "The voice for training prompts and debug speech. ⬇ means it needs downloading first."
+        } else {
+            "Natural voices need Piper: pipx install piper-tts"
+        });
     }
 
     fn training_panel(&mut self, ui: &mut egui::Ui) {
@@ -459,56 +518,14 @@ impl eframe::App for App {
                 });
                 ui.add_space(14.0);
 
-                egui::CollapsingHeader::new(RichText::new("Live tracking").strong()).default_open(true).show(ui, |ui| {
-                    live_panel(ui, self.live.as_ref(), self.status, &self.saved);
-                });
-                ui.add_space(14.0);
-
-                egui::CollapsingHeader::new(RichText::new("Alarms by hour, last 30 days").strong()).default_open(true).show(ui, |ui| {
-                    chart(ui, &self.by_hour, &self.saved);
-                });
-                ui.add_space(14.0);
-
-                egui::CollapsingHeader::new(RichText::new("Alarms").strong()).default_open(true).show(ui, |ui| {
-                    if self.alarms.is_empty() {
-                        ui.label(RichText::new("No alarms yet.").weak());
-                    } else {
-                        let rows = self.alarms.clone();
-                        egui::Grid::new("alarms").striped(true).spacing([16.0, 6.0]).show(ui, |ui| {
-                            for h in ["When", "Why", "Stopped by", "Time to wake", "Photo"] {
-                                ui.label(RichText::new(h).weak());
-                            }
-                            ui.end_row();
-                            for a in &rows {
-                                ui.label(&a.ts);
-                                ui.label(why(&a.trigger));
-                                ui.label(stopped_by(&a.dismissed));
-                                ui.label(format!("{:.0} s", a.seconds_to_wake));
-                                match a.photo.as_deref().and_then(|n| self.photo(&ctx, n).map(|t| (n.to_string(), t))) {
-                                    Some((name, tex)) => {
-                                        let img = egui::Image::new(&tex).max_height(56.0).sense(Sense::click());
-                                        if ui.add(img).on_hover_text("Open the photo").clicked() {
-                                            let path = self.saved.snapshot_dir.join(name);
-                                            let _ = std::process::Command::new("xdg-open").arg(path).spawn();
-                                        }
-                                    }
-                                    None => {
-                                        ui.label("");
-                                    }
-                                }
-                                ui.end_row();
-                            }
-                        });
-                    }
-                });
-                ui.add_space(18.0);
-
-                egui::CollapsingHeader::new(RichText::new("Training").strong()).default_open(false).show(ui, |ui| {
+                // Until training has been applied, open the setup sections.
+                let first_run = self.saved.trained_pitch.is_none();
+                egui::CollapsingHeader::new(RichText::new("Training").strong()).default_open(first_run).show(ui, |ui| {
                     self.training_panel(ui);
                 });
                 ui.add_space(14.0);
 
-                egui::CollapsingHeader::new(RichText::new("Settings").strong()).default_open(false).show(ui, |ui| {
+                egui::CollapsingHeader::new(RichText::new("Settings").strong()).default_open(first_run).show(ui, |ui| {
                     egui::Frame::group(ui.style()).inner_margin(12.0).show(ui, |ui| {
                         ui.set_width(ui.available_width());
                         egui::Grid::new("settings").num_columns(2).spacing([16.0, 10.0]).show(ui, |ui| {
@@ -547,6 +564,10 @@ impl eframe::App for App {
                         })
                         .response
                         .on_hover_text("Where the alarm and the speaker keep-alive play. Pick one that doesn't go to sleep, like HDMI.");
+                        ui.end_row();
+
+                        ui.label("Voice");
+                        self.voice_row(ui);
                         ui.end_row();
 
                         ui.label("Message on the flash");
@@ -612,6 +633,11 @@ impl eframe::App for App {
                                     }
                             });
                             ui.end_row();
+
+                            ui.label("Debug");
+                            ui.checkbox(&mut self.draft.speak_tracking, "Say tracking changes out loud")
+                                .on_hover_text("Speaks after each check when something changes: \"Awake\", \"Head down, 1 of 3\", \"No face\"…");
+                            ui.end_row();
                         });
                         ui.add_space(8.0);
                         ui.horizontal(|ui| {
@@ -632,7 +658,51 @@ impl eframe::App for App {
                         });
                     });
                 });
-                ui.add_space(8.0);
+                ui.add_space(14.0);
+
+                egui::CollapsingHeader::new(RichText::new("Live tracking").strong()).default_open(true).show(ui, |ui| {
+                    live_panel(ui, self.live.as_ref(), self.status, &self.saved);
+                });
+                ui.add_space(14.0);
+
+                egui::CollapsingHeader::new(RichText::new("Alarms by hour, last 30 days").strong()).default_open(true).show(ui, |ui| {
+                    chart(ui, &self.by_hour, &self.saved);
+                });
+                ui.add_space(14.0);
+
+                egui::CollapsingHeader::new(RichText::new("Alarms").strong()).default_open(true).show(ui, |ui| {
+                    if self.alarms.is_empty() {
+                        ui.label(RichText::new("No alarms yet.").weak());
+                    } else {
+                        let rows = self.alarms.clone();
+                        egui::Grid::new("alarms").striped(true).spacing([16.0, 6.0]).show(ui, |ui| {
+                            for h in ["When", "Why", "Stopped by", "Time to wake", "Photo"] {
+                                ui.label(RichText::new(h).weak());
+                            }
+                            ui.end_row();
+                            for a in &rows {
+                                ui.label(&a.ts);
+                                ui.label(why(&a.trigger));
+                                ui.label(stopped_by(&a.dismissed));
+                                ui.label(format!("{:.0} s", a.seconds_to_wake));
+                                match a.photo.as_deref().and_then(|n| self.photo(&ctx, n).map(|t| (n.to_string(), t))) {
+                                    Some((name, tex)) => {
+                                        let img = egui::Image::new(&tex).max_height(56.0).sense(Sense::click());
+                                        if ui.add(img).on_hover_text("Open the photo").clicked() {
+                                            let path = self.saved.snapshot_dir.join(name);
+                                            let _ = std::process::Command::new("xdg-open").arg(path).spawn();
+                                        }
+                                    }
+                                    None => {
+                                        ui.label("");
+                                    }
+                                }
+                                ui.end_row();
+                            }
+                        });
+                    }
+                });
+                ui.add_space(12.0);
                 ui.horizontal(|ui| {
                     ui.label(RichText::new("Pause, resume and quit are in the tray icon's menu.").weak().small());
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {

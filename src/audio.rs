@@ -257,6 +257,29 @@ pub fn route_to(device: &str) {
 }
 
 /// Everything the watcher needs from the speakers. All methods are idempotent.
+/// A camera shutter: two short clicks (open, close) about 80 ms apart.
+pub fn shutter_samples(rate: u32) -> Vec<f32> {
+    let n = (rate as f32 * 0.16) as usize;
+    let mut v = vec![0.0f32; n];
+    let mut seed: u64 = 0x9E37_79B9_7F4A_7C15;
+    for (start, gain) in [(0.0f32, 0.8f32), (0.08, 0.6)] {
+        let s0 = (start * rate as f32) as usize;
+        for i in 0..(rate as f32 * 0.03) as usize {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            let w = (seed >> 40) as f32 / (1u64 << 24) as f32 * 2.0 - 1.0;
+            let t = i as f32 / rate as f32;
+            let thunk = (TAU * 180.0 * t).sin() * 0.5;
+            if let Some(x) = v.get_mut(s0 + i) {
+                *x += gain * (w + thunk) * (-t / 0.004).exp();
+            }
+        }
+    }
+    v.iter_mut().for_each(|x| *x = x.clamp(-1.0, 1.0));
+    v
+}
+
 pub trait Sound {
     fn start_keepalive(&mut self);
     fn stop_keepalive(&mut self);
@@ -264,6 +287,10 @@ pub trait Sound {
     fn stop_alarm(&mut self);
     /// Use this output (sink name; empty = system default).
     fn set_device(&mut self, _device: &str) {}
+    /// Camera click, when a photo is kept.
+    fn shutter(&mut self) {}
+    /// Say something without waiting (debug announcements).
+    fn announce(&mut self, _voice: &str, _text: &str) {}
 }
 
 const RATE: u32 = 48000;
@@ -275,6 +302,9 @@ pub struct RodioSound {
     amplitude: f32,
     keepalive: Option<rodio::Player>,
     alarm: Option<rodio::Player>,
+    shutter: Option<rodio::Player>,
+    device: String,
+    announcer: Option<crate::speech::Announcer>,
 }
 
 impl RodioSound {
@@ -284,7 +314,7 @@ impl RodioSound {
         // Always route, even to the default: PipeWire remembers the last
         // output per app and would otherwise reuse it.
         route_to(device);
-        Ok(Self { handle, amplitude: keepalive_amplitude, keepalive: None, alarm: None })
+        Ok(Self { handle, amplitude: keepalive_amplitude, keepalive: None, alarm: None, shutter: None, device: device.into(), announcer: None })
     }
 }
 
@@ -318,7 +348,16 @@ impl Sound for RodioSound {
         }
     }
     fn set_device(&mut self, device: &str) {
+        self.device = device.into();
         route_to(device);
+    }
+    fn shutter(&mut self) {
+        let p = rodio::Player::connect_new(self.handle.mixer());
+        p.append(rodio::buffer::SamplesBuffer::new(NonZero::new(1).unwrap(), NonZero::new(RATE).unwrap(), shutter_samples(RATE)));
+        self.shutter = Some(p); // kept until the next one, so it plays out
+    }
+    fn announce(&mut self, voice: &str, text: &str) {
+        self.announcer.get_or_insert_with(crate::speech::Announcer::new).say(voice, &self.device, text);
     }
 }
 
@@ -403,6 +442,16 @@ mod tests {
     #[test]
     fn parse_wav_rejects_junk() {
         assert!(parse_wav(b"not a wav file at all, sorry").is_none());
+    }
+
+    #[test]
+    fn shutter_is_two_short_clicks() {
+        let v = shutter_samples(48000);
+        assert!(v.len() < 48000 / 4, "short");
+        assert!(peak(&v[..1000]) > 0.3, "first click");
+        assert!(peak(&v[2400..3600]) < 0.01, "quiet between");
+        assert!(peak(&v[3840..5000]) > 0.2, "second click");
+        assert!(peak(&v) <= 1.0);
     }
 
     #[test]
